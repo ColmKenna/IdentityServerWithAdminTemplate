@@ -216,7 +216,7 @@ falling back to a committed credential.
 
 ### 2. Run the Solution (.NET Aspire)
 
-Run the AppHost project to spin up SQL Server and all dependencies:
+The AppHost uses Aspire 17.0.1. If you have an older Aspire CLI on your PATH, run `aspire update --self` before starting the AppHost.
 
 ```pwsh
 dotnet run --project AppHost

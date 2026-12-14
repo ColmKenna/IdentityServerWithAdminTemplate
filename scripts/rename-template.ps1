@@ -200,12 +200,6 @@ rename lands as a reviewable diff, or pass -Force to proceed anyway.
     }
 }
 
-# Aspire generates one class per referenced project under the Projects namespace, replacing any
-# character that is illegal in an identifier with an underscore. A dotted prefix therefore has to
-# be underscored at the AddProject<T> call site; a plain textual replace would emit
-# AddProject<Contoso.Identity>, which does not compile.
-$AspireProjectClass = $NewPrefix -replace '[^A-Za-z0-9_]', '_'
-
 # Docker volume names allow [a-zA-Z0-9][a-zA-Z0-9_.-]*; lowercase-with-hyphens is always safe.
 $VolumeName = ($NewPrefix -replace '[^A-Za-z0-9]', '-').ToLowerInvariant() + '-sqlserver-data'
 
@@ -252,10 +246,7 @@ foreach ($file in Get-ChildItem -LiteralPath $Root -Recurse -File -Force) {
     $original = [System.IO.File]::ReadAllText($file.FullName)
     $content = $original
 
-    # Ordered before the general replace so the underscored form survives it intact.
-    $content = $content -replace "AddProject<\s*$([regex]::Escape($OldPrefix))\s*>", "AddProject<$AspireProjectClass>"
-
-    # Also before it: the general replace ignores case and would leave com.example.<NewPrefix>, mixed case.
+    # Before the general replace: the general replace ignores case and would leave com.example.<NewPrefix>, mixed case.
     $content = $content -creplace [regex]::Escape($OldAppId), $AppId
 
     $content = $content -replace [regex]::Escape($OldPrefix), $NewPrefix

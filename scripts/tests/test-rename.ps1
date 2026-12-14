@@ -193,9 +193,12 @@ try {
             -Pattern "$PrefixA.slnx" -SimpleMatch -Quiet) `
         -Because 'the CI workflow targets the renamed solution'
 
-    $aspireCall = Select-String -LiteralPath (Join-Path $copyA 'AppHost/AppHost.cs') -Pattern 'AddProject<' -SimpleMatch
-    Assert-That -Condition ($aspireCall.Line -match ([regex]::Escape(($PrefixA -replace '[^A-Za-z0-9_]', '_')))) `
-        -Because 'the Aspire AddProject<T> class name is underscored, not dotted'
+    $projectPath = "../$PrefixA/src/$PrefixA/$PrefixA.csproj"
+    Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyA 'AppHost/AppHost.cs') `
+            -Pattern $projectPath -SimpleMatch -Quiet) `
+        -Because 'Aspire points to the renamed server project'
+    Assert-That -Condition (Test-Path -LiteralPath (Join-Path "$copyA/AppHost" $projectPath)) `
+        -Because 'the project path resolves relative to the AppHost'
 
     Write-Host "  building $PrefixA.slnx ..."
     Push-Location $copyA
