@@ -34,7 +34,7 @@ public sealed class Task02SqlServerCollection : ICollectionFixture<Task02SqlServ
 /// </summary>
 public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    private const string SqlServerImage = "mcr.microsoft.com/mssql/server:2022-latest";
+    private const string SqlServerImage = "mcr.microsoft.com/mssql/server:2025-latest";
     private static string? _containerConnectionStringTemplate;
     private readonly string _configurationDatabase = $"Task02_Configuration_{Guid.NewGuid():N}";
     private readonly string _identityDatabase = $"Task02_Identity_{Guid.NewGuid():N}";

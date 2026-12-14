@@ -3,7 +3,7 @@
 [![CI](https://github.com/ColmKenna/IdentityServerWithAdminTemplate/actions/workflows/ci.yml/badge.svg)](https://github.com/ColmKenna/IdentityServerWithAdminTemplate/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A modern, production-ready **Duende IdentityServer** and **ASP.NET Core Identity** starter template for .NET 10, featuring a comprehensive, built-in **Admin Console UI** (`/Admin`), decoupled service architecture, and enterprise security defaults.
+A modern, production-ready **Duende IdentityServer** and **ASP.NET Core Identity** starter template for .NET 11, featuring a comprehensive, built-in **Admin Console UI** (`/Admin`), decoupled service architecture, and enterprise security defaults.
 
 The template ships the identity host, its admin console, and an offline-first [mobile app](#mobile-app) starter that signs in against it. Other downstream sample applications are deliberately not included, so what you clone is the part you keep.
 
@@ -81,7 +81,7 @@ standard OIDC and OAuth 2.0, and are registered as clients through the Admin Con
 
 ### IdentityServer Host & Security
 
-- **Duende IdentityServer 8 on .NET 10**: Fully configured OpenID Connect (OIDC) and OAuth 2.0 authorization server.
+- **Duende IdentityServer 8 on .NET 11**: Fully configured OpenID Connect (OIDC) and OAuth 2.0 authorization server.
 - **ASP.NET Core Identity Integration**: User account store with password hashing, account lockout, role management, and claim handling.
 - **Enterprise Security Defaults**:
   - **Immediate Session Invalidation**: `SecurityStampValidatorOptions.ValidationInterval = TimeSpan.Zero` ensures credentials and tokens revoked in the admin console take effect on the next request.
@@ -122,7 +122,7 @@ The `/Admin` section is restricted to users in the `SysAdmin` role and provides 
 │   └── src/IdentityServerProject/       # Duende IdentityServer host & /Admin Razor Pages UI
 ├── IdentityServerProject.Admin.Services # Domain services, validation & audit logic for Admin UI
 ├── IdentityServerProject.Admin.Tests    # Unit, integration, characterization & audit coverage tests
-├── IdentityServerProject.Mobile.Core    # Mobile app: Blazor UI, SQLite store, sign-in, sync (plain net10.0)
+├── IdentityServerProject.Mobile.Core    # Mobile app: Blazor UI, SQLite store, sign-in, sync (plain net11.0)
 ├── IdentityServerProject.Mobile.Core.Tests # Mobile app tests (xUnit + bUnit)
 ├── IdentityServerProject.Mobile         # MAUI shell for Android and iOS
 ├── AppHost/                             # .NET Aspire AppHost orchestrator
@@ -156,7 +156,7 @@ The solution separates operational, configuration, and identity data across thre
 
 ## Prerequisites
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download) (feature band `10.0.100` or later, per `global.json`)
+- [.NET 11 SDK](https://dotnet.microsoft.com/download) (feature band `11.0.100` or later, per `global.json`)
 - [Docker Desktop](https://www.docker.com/) or a compatible container runtime — required both for the .NET Aspire SQL Server container and for the SQL Server integration tests
 - [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell) (`pwsh`) — required to run `scripts/rename-template.ps1` and `scripts/Create-MigrationBundles.ps1`. Pre-installed on GitHub Actions' `ubuntu-latest` runners; install locally with `dotnet tool install --global PowerShell` if `pwsh` is not already on your `PATH`.
 - Node.js (v18+) *optional, only needed for the front-end component tests in `IdentityServerProject`*
@@ -372,7 +372,7 @@ phone, and queues every edit for sync. It ships with one sample record type, `No
   use and at most 90, so a phone can stay offline for days and still sync afterwards.
 - **Sync is off by default.** The template has no API for the records; the app speaks a documented push/pull
   contract that your API implements, then you switch sync on.
-- **Builds without the workloads.** Everything but the thin MAUI shell is a plain `net10.0` library that is in
+- **Builds without the workloads.** Everything but the thin MAUI shell is a plain `net11.0` library that is in
   `Sales.slnx` and runs in CI. The shell is in `IdentityServerProject.Mobile.slnx` and needs the Android workload and JDK 21.
 
 Running it on an emulator, registering the client in production, the sync contract, and the checklist for adding

@@ -2,12 +2,12 @@
 
     <!--
         Everything the mobile app does that is not a platform call lives here: UI, local database,
-        sync, and sign-in. It is deliberately a plain net10.0 library so it builds and is tested
+        sync, and sign-in. It is deliberately a plain net11.0 library so it builds and is tested
         without the MAUI workloads; IdentityServerProject.Mobile supplies the platform pieces (secure storage,
         system browser, connectivity, file location) behind the interfaces defined in this project.
     -->
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <RootNamespace>IdentityServerProject.Mobile.Core</RootNamespace>

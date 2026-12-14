@@ -25,6 +25,10 @@ IResourceBuilder<ParameterResource> sysAdminPassword = builder.AddParameter("see
 IResourceBuilder<ParameterResource> testUserPassword = builder.AddParameter("seed-test-user-password", true);
 
 IResourceBuilder<SqlServerServerResource> sqlServer = builder.AddSqlServer("sqlserver", sqlPassword, sqlPort)
+    // Aspire still defaults to 2022-latest. Pinned so the AppHost runs the same SQL Server as the
+    // Testcontainers suite (Task02SqlServerFactory). An existing 2022 data volume is upgraded in place
+    // on first start and cannot be opened by 2022 again.
+    .WithImageTag("2025-latest")
     .WithDataVolume();
 
 IResourceBuilder<SqlServerDatabaseResource> identityDb = sqlServer.AddDatabase("IdentityDb");

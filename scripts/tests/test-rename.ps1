@@ -200,7 +200,7 @@ try {
     Write-Host "  building $PrefixA.slnx ..."
     Push-Location $copyA
     try {
-        & dotnet build "$PrefixA.slnx" --nologo -v quiet 2>&1 | ForEach-Object { Write-Verbose $_ }
+        & dotnet build "$PrefixA.slnx" --nologo -v quiet --disable-build-servers 2>&1 | ForEach-Object { Write-Verbose $_ }
         $buildExit = $LASTEXITCODE
     } finally { Pop-Location }
     Assert-That -Condition ($buildExit -eq 0) -Because "$PrefixA builds"
@@ -209,7 +209,7 @@ try {
         Write-Host "  testing $PrefixA.slnx (includes SQL Server migration coverage) ..."
         Push-Location $copyA
         try {
-            & dotnet test "$PrefixA.slnx" --nologo -v quiet 2>&1 | ForEach-Object { Write-Verbose $_ }
+            & dotnet test "$PrefixA.slnx" --nologo -v quiet --disable-build-servers 2>&1 | ForEach-Object { Write-Verbose $_ }
             $testExit = $LASTEXITCODE
         } finally { Pop-Location }
         Assert-That -Condition ($testExit -eq 0) -Because "$PrefixA passes its full test suite"
@@ -239,7 +239,7 @@ try {
     Write-Host "  building $PrefixB.slnx ..."
     Push-Location $copyB
     try {
-        & dotnet build "$PrefixB.slnx" --nologo -v quiet 2>&1 | ForEach-Object { Write-Verbose $_ }
+        & dotnet build "$PrefixB.slnx" --nologo -v quiet --disable-build-servers 2>&1 | ForEach-Object { Write-Verbose $_ }
         $buildExit = $LASTEXITCODE
     } finally { Pop-Location }
     Assert-That -Condition ($buildExit -eq 0) -Because "$PrefixB builds"
@@ -256,7 +256,13 @@ try {
 } finally {
     if (-not $KeepArtifacts) {
         foreach ($copy in $copies) {
-            if (Test-Path -LiteralPath $copy) { Remove-Item -LiteralPath $copy -Recurse -Force -ErrorAction SilentlyContinue }
+            if (-not (Test-Path -LiteralPath $copy)) { continue }
+            Remove-Item -LiteralPath $copy -Recurse -Force -ErrorAction SilentlyContinue
+
+            # A built copy is over a gigabyte. The builds above run with --disable-build-servers because a
+            # compiler or MSBuild server left running keeps files in the copy locked, the delete then fails,
+            # and it used to fail silently until the disk filled up.
+            if (Test-Path -LiteralPath $copy) { Write-Warning "Could not remove $copy - delete it by hand." }
         }
     } else {
         Write-Host "`nKept: $($copies -join ', ')" -ForegroundColor Yellow

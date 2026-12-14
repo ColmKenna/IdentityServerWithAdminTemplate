@@ -128,7 +128,7 @@ public sealed class EfSecretRevealStore(ApplicationDbContext dbContext) : ISecre
         // the first transaction. On SQLite/in-memory test providers, fall back to standard LINQ.
         if (_dbContext.Database.IsSqlServer())
             return await _dbContext.SecretRevealRecords
-                .FromSqlInterpolated(
+                .FromSql(
                     $"SELECT * FROM dbo.SecretRevealRecords WITH (UPDLOCK, ROWLOCK) WHERE HandleDigest = {handleDigest}")
                 .SingleOrDefaultAsync(cancellationToken);
 

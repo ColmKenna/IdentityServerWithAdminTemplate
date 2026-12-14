@@ -12,7 +12,7 @@ pipeline, the screens and their tests. Replace it with your own records (see
 
 | Project | What it is |
 |---|---|
-| `IdentityServerProject.Mobile.Core/` | Plain `net10.0` Razor class library: Blazor UI, SQLite store, sign-in, sync. No MAUI dependency, so it builds and is tested anywhere. |
+| `IdentityServerProject.Mobile.Core/` | Plain `net11.0` Razor class library: Blazor UI, SQLite store, sign-in, sync. No MAUI dependency, so it builds and is tested anywhere. |
 | `IdentityServerProject.Mobile/` | Thin MAUI shell (`BlazorWebView`) plus the four things only a platform can do: secure storage, the system browser, connectivity, and the app data path. |
 | `IdentityServerProject.Mobile.Core.Tests/` | xUnit and bUnit tests: services against real SQLite, the sync engine, sign-in, the HTTP client, and the pages. |
 
@@ -68,8 +68,8 @@ case-sensitively, and browsers lowercase them.
 
 ## Running on Android
 
-Prerequisites: the .NET Android workload, an Android SDK with an emulator image, and **JDK 21** (the Android SDK
-rejects newer JDKs; pass `-p:JavaSdkDirectory=` or set `JAVA_HOME`).
+Prerequisites: the .NET Android workload, Android SDK Platform 37.1 (`platforms;android-37.1`), an emulator image, and **JDK 21** (the Android SDK
+rejects newer JDKs; pass `-p:JavaSdkDirectory=` or set `JAVA_HOME`). If you have multiple Android SDKs, pass `-p:AndroidSdkDirectory=<sdk-path>` to select the one with platform 37.1.
 
 1. Start the identity server: `dotnet run --project AppHost` (see the root README for the secrets).
 2. Make the host's port reachable from the emulator:
@@ -77,7 +77,7 @@ rejects newer JDKs; pass `-p:JavaSdkDirectory=` or set `JAVA_HOME`).
 3. Build and install:
 
    ```pwsh
-   dotnet build IdentityServerProject.Mobile/IdentityServerProject.Mobile.csproj -f net10.0-android -t:Install `
+   dotnet build IdentityServerProject.Mobile/IdentityServerProject.Mobile.csproj -f net11.0-android37.1 -t:Install `
      -p:EmbedAssembliesIntoApk=true `
      -p:JavaSdkDirectory="C:\Program Files\Android\openjdk\jdk-21.0.8" `
      -p:AdbTarget="-s <emulator-or-device-serial>"

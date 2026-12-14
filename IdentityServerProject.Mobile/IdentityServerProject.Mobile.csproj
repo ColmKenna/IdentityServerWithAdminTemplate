@@ -11,8 +11,8 @@
         and test the rest of the repository; open IdentityServerProject.Mobile.slnx to work on the app.
     -->
     <PropertyGroup>
-        <TargetFrameworks>net10.0-android</TargetFrameworks>
-        <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('osx')) Or '$(IncludeIos)' == 'true'">$(TargetFrameworks);net10.0-ios</TargetFrameworks>
+        <TargetFrameworks>net11.0-android37.1</TargetFrameworks>
+        <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('osx')) Or '$(IncludeIos)' == 'true'">$(TargetFrameworks);net11.0-ios</TargetFrameworks>
 
         <OutputType>Exe</OutputType>
         <RootNamespace>IdentityServerProject.Mobile</RootNamespace>
