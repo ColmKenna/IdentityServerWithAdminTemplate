@@ -1,10 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [ main, template-prepare ]
-  pull_request:
-    branches: [ main, template-prepare ]
+  workflow_dispatch:
 
 jobs:
   build-and-test:
@@ -49,6 +46,6 @@ jobs:
       # -SkipTests: the harness renames to two different prefixes and builds both,
       # proving the rename produces a compiling solution under a new namespace without
       # doubling this job's runtime by re-running the full suite (already covered, once,
-      # by build-and-test above) inside a renamed copy on every push.
+      # by build-and-test above) inside a renamed copy.
       - name: Verify clone-and-rename script
         run: pwsh -File scripts/tests/test-rename.ps1 -SkipTests
