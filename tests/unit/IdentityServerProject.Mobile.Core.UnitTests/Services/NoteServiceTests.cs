@@ -1,6 +1,13 @@
 using System.ComponentModel.DataAnnotations;
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using IdentityServerProject.Mobile.Core;
 using IdentityServerProject.Mobile.Core.Data;
 using IdentityServerProject.Mobile.Core.Domain;
+using IdentityServerProject.Mobile.Core.Services;
 using IdentityServerProject.Mobile.Core.UnitTests.Infrastructure;
 
 namespace IdentityServerProject.Mobile.Core.UnitTests.Services;
@@ -153,5 +160,142 @@ public sealed class NoteServiceTests : IAsyncLifetime
         await app.Notes.DeleteAsync(note.Id);
 
         Assert.Equal([ChangeOrigin.Local, ChangeOrigin.Local], raised);
+    }
+
+    [Fact]
+    public async Task GetHomeSummary_WhenEmpty_ReturnsZeroCountsAndNoRecentNotes()
+    {
+        NoteHomeSummary summary = await app.Notes.GetHomeSummaryAsync();
+
+        Assert.Equal(0, summary.TotalCount);
+        Assert.Equal(0, summary.PendingCount);
+        Assert.Empty(summary.RecentNotes);
+    }
+
+    [Fact]
+    public async Task GetHomeSummary_CountsPendingAndExcludesSoftDeletedTombstones()
+    {
+        Note synced = await app.AddNoteAsync("Synced");
+        app.Time.Advance(TimeSpan.FromMinutes(1));
+        Note deletedAfterSync = await app.AddNoteAsync("Deleted after sync");
+        await app.MarkEverythingSyncedAsync();
+
+        app.Time.Advance(TimeSpan.FromMinutes(1));
+        await app.Notes.DeleteAsync(deletedAfterSync.Id);
+
+        app.Time.Advance(TimeSpan.FromMinutes(1));
+        Note pending = await app.AddNoteAsync("Pending");
+
+        NoteHomeSummary summary = await app.Notes.GetHomeSummaryAsync();
+
+        Assert.Equal(2, summary.TotalCount);
+        Assert.Equal(1, summary.PendingCount);
+        Assert.Equal(
+            [
+                new NoteSummaryItem(pending.Id, pending.Title, pending.UpdatedAt, SyncStatus.Pending),
+                new NoteSummaryItem(synced.Id, synced.Title, synced.UpdatedAt, SyncStatus.Synced)
+            ],
+            summary.RecentNotes);
+    }
+
+    [Fact]
+    public async Task GetHomeSummary_ReturnsTopFiveOrderedByUpdatedAtDescending()
+    {
+        List<Note> created = [];
+        for (int i = 1; i <= 7; i++)
+        {
+            if (i == 5) await app.MarkEverythingSyncedAsync();
+            app.Time.Advance(TimeSpan.FromMinutes(1));
+            created.Add(await app.AddNoteAsync($"Note {i}", new string('b', 100)));
+        }
+
+        NoteHomeSummary summary = await app.Notes.GetHomeSummaryAsync();
+
+        Assert.Equal(7, summary.TotalCount);
+        Assert.Equal(3, summary.PendingCount);
+        Assert.Equal(5, summary.RecentNotes.Count);
+        Assert.Equal(
+            ["Note 7", "Note 6", "Note 5", "Note 4", "Note 3"],
+            summary.RecentNotes.Select(n => n.Title));
+        Assert.Equal(
+            [SyncStatus.Pending, SyncStatus.Pending, SyncStatus.Pending, SyncStatus.Synced, SyncStatus.Synced],
+            summary.RecentNotes.Select(n => n.SyncStatus));
+        Assert.Equal(
+            created.Skip(2).Reverse().Select(n => (n.Id, n.UpdatedAt)),
+            summary.RecentNotes.Select(n => (n.Id, n.UpdatedAt)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-3)]
+    public async Task GetHomeSummary_WithZeroOrNegativeRecentCount_ReturnsCountsWithoutRecentNotes(int recentCount)
+    {
+        await app.AddNoteAsync("Synced");
+        await app.MarkEverythingSyncedAsync();
+        await app.AddNoteAsync("Pending");
+
+        NoteHomeSummary summary = await app.Notes.GetHomeSummaryAsync(recentCount);
+
+        Assert.Equal(2, summary.TotalCount);
+        Assert.Equal(1, summary.PendingCount);
+        Assert.Empty(summary.RecentNotes);
+    }
+
+    [Fact]
+    public async Task GetHomeSummary_DoesNotQueryBodyColumn_AndSkipsRowQueryWhenRecentCountIsNonPositive()
+    {
+        SqlCaptureInterceptor interceptor = new();
+        await using ClientHarness traced = new(configureServices: services =>
+            services.AddDbContextFactory<MobileDbContext>((provider, db) =>
+                db.UseSqlite($"Data Source={provider.GetRequiredService<IOptions<MobileClientOptions>>().Value.DatabasePath}")
+                    .AddInterceptors(interceptor)));
+
+        await traced.AddNoteAsync("First", new string('x', 4000));
+        await traced.MarkEverythingSyncedAsync();
+        traced.Time.Advance(TimeSpan.FromMinutes(1));
+        await traced.AddNoteAsync("Second", new string('y', 4000));
+
+        interceptor.Commands.Clear();
+        NoteHomeSummary summary = await traced.Notes.GetHomeSummaryAsync(5);
+
+        Assert.Equal(2, summary.TotalCount);
+        Assert.Equal(1, summary.PendingCount);
+        Assert.Equal(2, summary.RecentNotes.Count);
+        Assert.Equal(3, interceptor.Commands.Count);
+        Assert.All(interceptor.Commands, sql => Assert.DoesNotContain("Body", sql, StringComparison.OrdinalIgnoreCase));
+
+        interceptor.Commands.Clear();
+        NoteHomeSummary countsOnly = await traced.Notes.GetHomeSummaryAsync(0);
+
+        Assert.Equal(2, countsOnly.TotalCount);
+        Assert.Equal(1, countsOnly.PendingCount);
+        Assert.Empty(countsOnly.RecentNotes);
+        Assert.Equal(2, interceptor.Commands.Count);
+        Assert.All(interceptor.Commands, sql => Assert.DoesNotContain("Body", sql, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
+    {
+        public List<string> Commands { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command.CommandText);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command.CommandText);
+            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 }
