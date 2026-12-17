@@ -1,12 +1,15 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Mappers;
 using Duende.IdentityServer.Models;
+using Duende.IdentityServer.Validation;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Caching;
 using IdentityServerProject.Services.Clients;
 using IdentityServerProject.Services.Validation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Clients;
 
@@ -268,6 +271,70 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
             ClientSecretRevokeResult result =
                 await service.RevokeClientSecretAsync(ClientId.Create("non-existent-client-id-abc"), 1);
             Assert.False(result.Success);
+        });
+    }
+
+    [Fact]
+    public async Task GenerateClientSecretAsync_UsesInjectedTimeProviderForExpirationAndCreatedTimestamp()
+    {
+        string clientId = "generate-secret-time-" + Guid.NewGuid().ToString("N");
+        var now = new DateTimeOffset(2026, 9, 10, 15, 30, 0, TimeSpan.Zero);
+        var fakeTime = new FakeTimeProvider(now);
+
+        await SeedClientAsync(new Client
+        {
+            ClientId = clientId,
+            ClientName = "TimeProvider Secret Client",
+            RequireClientSecret = true
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            var service = new ClientDetailsService(
+                configDb,
+                sp.GetRequiredService<IAuditWriter>(),
+                sp.GetRequiredService<IClientConfigurationValidator>(),
+                fakeTime,
+                sp.GetRequiredService<IConfigurationStoreCacheInvalidator>());
+
+            // Past expiration is rejected
+            ClientSecretGenerateResult pastResult = await service.GenerateClientSecretAsync(
+                ClientId.Create(clientId), "Past", now.AddMinutes(-1).UtcDateTime);
+            Assert.False(pastResult.Success);
+            Assert.Equal(AdminMutationStatus.ValidationFailed, pastResult.Status);
+            Assert.True(pastResult.Errors.ContainsKey("Expiration"));
+
+            // Exact current time expiration is rejected
+            ClientSecretGenerateResult boundaryResult = await service.GenerateClientSecretAsync(
+                ClientId.Create(clientId), "Boundary", now.UtcDateTime);
+            Assert.False(boundaryResult.Success);
+            Assert.Equal(AdminMutationStatus.ValidationFailed, boundaryResult.Status);
+            Assert.True(boundaryResult.Errors.ContainsKey("Expiration"));
+
+            // Strictly future expiration succeeds and stamps Created with fakeTime
+            DateTime expectedExpiration = now.AddHours(1).UtcDateTime;
+            ClientSecretGenerateResult futureResult = await service.GenerateClientSecretAsync(
+                ClientId.Create(clientId), "Valid secret", expectedExpiration);
+            Assert.True(futureResult.Success);
+
+            // Advance clock and generate a second secret
+            fakeTime.Advance(TimeSpan.FromMinutes(20));
+            DateTimeOffset advancedNow = fakeTime.GetUtcNow();
+            ClientSecretGenerateResult secondResult = await service.GenerateClientSecretAsync(
+                ClientId.Create(clientId), "Second secret", advancedNow.AddHours(1).UtcDateTime);
+            Assert.True(secondResult.Success);
+
+            Duende.IdentityServer.EntityFramework.Entities.Client entity = await configDb.Clients
+                .AsNoTracking()
+                .Include(c => c.ClientSecrets)
+                .SingleAsync(c => c.ClientId == clientId);
+
+            Assert.Equal(2, entity.ClientSecrets.Count);
+            Assert.Equal(now.UtcDateTime,
+                entity.ClientSecrets.Single(s => s.Description == "Valid secret").Created);
+            Assert.Equal(advancedNow.UtcDateTime,
+                entity.ClientSecrets.Single(s => s.Description == "Second secret").Created);
         });
     }
 }

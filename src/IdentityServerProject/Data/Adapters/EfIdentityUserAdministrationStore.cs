@@ -18,10 +18,12 @@ namespace IdentityServerProject.Data.Adapters;
 public sealed class EfIdentityUserAdministrationStore(
     ApplicationDbContext dbContext,
     UserManager<ApplicationUser> userManager,
-    RoleManager<IdentityRole> roleManager) : IIdentityUserAdministrationStore
+    RoleManager<IdentityRole> roleManager,
+    TimeProvider timeProvider) : IIdentityUserAdministrationStore
 {
     private readonly ApplicationDbContext _dbContext = dbContext;
     private readonly RoleManager<IdentityRole> _roleManager = roleManager;
+    private readonly TimeProvider _timeProvider = timeProvider;
     private readonly UserManager<ApplicationUser> _userManager = userManager;
 
     public async Task<ListResult<UserListItem>> GetUsersAsync(
@@ -34,7 +36,7 @@ public sealed class EfIdentityUserAdministrationStore(
 
         int totalCount = await dbQuery.CountAsync(cancellationToken);
 
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = _timeProvider.GetUtcNow();
 
         List<UserListItem> items = await dbQuery
             .OrderBy(u => u.NormalizedUserName)
@@ -124,7 +126,7 @@ public sealed class EfIdentityUserAdministrationStore(
             user.UserName ?? user.Id,
             user.Email,
             user.FullName,
-            user.LockoutEnd.HasValue && user.LockoutEnd.Value > DateTimeOffset.UtcNow,
+            user.LockoutEnd.HasValue && user.LockoutEnd.Value > _timeProvider.GetUtcNow(),
             user.LockoutEnd,
             assignedRoles,
             allRoles,

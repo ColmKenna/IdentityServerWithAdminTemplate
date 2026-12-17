@@ -269,7 +269,8 @@ public class UserListServiceTests : IClassFixture<AdminWebFactory>
             var store = new EfIdentityUserAdministrationStore(
                 interceptedDb,
                 sp.GetRequiredService<UserManager<ApplicationUser>>(),
-                sp.GetRequiredService<RoleManager<IdentityRole>>());
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
 
             await store.GetUsersAsync(new ListQuery(null, Pagination.From(1, 20)));
 

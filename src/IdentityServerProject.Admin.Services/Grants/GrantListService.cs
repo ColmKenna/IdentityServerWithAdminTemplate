@@ -10,11 +10,13 @@ namespace IdentityServerProject.Services.Grants;
 public class GrantListService(
     PersistedGrantDbContext persistedGrantDbContext,
     ConfigurationDbContext configurationDbContext,
-    IAuditWriter auditWriter) : IGrantListService
+    IAuditWriter auditWriter,
+    TimeProvider timeProvider) : IGrantListService
 {
     private readonly IAuditWriter _auditWriter = auditWriter;
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
     private readonly PersistedGrantDbContext _persistedGrantDbContext = persistedGrantDbContext;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     public async Task<ListResult<GrantListItem>> GetGrantsAsync(
         GrantFilter? filter = null,
@@ -76,7 +78,7 @@ public class GrantListService(
                 .Where(c => clientIdsOnPage.Contains(c.ClientId))
                 .ToDictionaryAsync(c => c.ClientId, c => (string?)c.ClientName, cancellationToken);
 
-        DateTime currentUtc = DateTime.UtcNow;
+        DateTime currentUtc = _timeProvider.GetUtcNow().UtcDateTime;
 
         var items = grantsOnPage.Select(g => new GrantListItem
         {
