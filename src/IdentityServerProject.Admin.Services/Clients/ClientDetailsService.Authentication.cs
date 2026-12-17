@@ -76,70 +76,24 @@ public partial class ClientDetailsService
             input = new ClientAuthenticationInputModel();
         }
 
-        List<string> grantTypes = input.GrantTypes?
-            .Where(grantType => !string.IsNullOrWhiteSpace(grantType))
-            .Select(grantType => grantType.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToList() ?? [];
-        if (grantTypes.Count == 0)
-            errors.AddError("Input.GrantTypes", "At least one grant type must be selected.");
-        else if (grantTypes.Any(grantType => grantType.Length > ValidationConstants.MaxGrantTypeLength))
-            errors.AddError("Input.GrantTypes",
-                $"Grant types cannot exceed {ValidationConstants.MaxGrantTypeLength} characters.");
+        NormalizedClientAuthentication normalizedAuth = ClientAuthenticationValidator.ValidateAndNormalize(
+            input.GrantTypes,
+            input.RedirectUris,
+            input.PostLogoutRedirectUris,
+            input.CorsOrigins,
+            errors,
+            fieldPrefix: "Input.",
+            requireGrantType: true,
+            validateLogoutUris: true,
+            frontChannelLogoutUri: input.FrontChannelLogoutUri,
+            backChannelLogoutUri: input.BackChannelLogoutUri);
 
-        List<string> redirectUris = input.RedirectUris?
-            .Where(u => !string.IsNullOrWhiteSpace(u))
-            .Select(u => u.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToList() ?? [];
-
-        if (redirectUris.Any(uri =>
-                !UriValidationHelper.IsValidHttpOrHttpsUri(uri, ValidationConstants.MaxClientRedirectUriLength)))
-            errors.AddError("Input.RedirectUris",
-                "Each Redirect URI must be an absolute HTTP or HTTPS URL within the configured length limit.");
-
-        List<string> postLogoutUris = input.PostLogoutRedirectUris?
-            .Where(u => !string.IsNullOrWhiteSpace(u))
-            .Select(u => u.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToList() ?? [];
-
-        if (postLogoutUris.Any(uri =>
-                !UriValidationHelper.IsValidHttpOrHttpsUri(uri,
-                    ValidationConstants.MaxClientPostLogoutRedirectUriLength)))
-            errors.AddError("Input.PostLogoutRedirectUris",
-                "Each Post-Logout Redirect URI must be an absolute HTTP or HTTPS URL within the configured length limit.");
-
-        List<string> rawCorsOrigins = input.CorsOrigins?
-            .Where(o => !string.IsNullOrWhiteSpace(o))
-            .Select(o => o.Trim())
-            .ToList() ?? [];
-        var corsOrigins = new List<string>();
-        foreach (string origin in rawCorsOrigins)
-        {
-            if (!UriValidationHelper.TryNormalizeCorsOrigin(origin, ValidationConstants.MaxClientCorsOriginLength,
-                    out string normalizedOrigin))
-            {
-                errors.AddError("Input.CorsOrigins",
-                    "Each CORS Origin must contain only an HTTP or HTTPS scheme, host, and optional port.");
-                break;
-            }
-
-            if (!corsOrigins.Contains(normalizedOrigin, StringComparer.OrdinalIgnoreCase))
-                corsOrigins.Add(normalizedOrigin);
-        }
-
-        if (!string.IsNullOrWhiteSpace(input.FrontChannelLogoutUri) &&
-            !UriValidationHelper.IsValidHttpOrHttpsUri(input.FrontChannelLogoutUri,
-                ValidationConstants.MaxLogoutUriLength))
-            errors.AddError("Input.FrontChannelLogoutUri",
-                "Front-channel logout URI must be an absolute HTTP or HTTPS URL within the configured length limit.");
-
-        if (!string.IsNullOrWhiteSpace(input.BackChannelLogoutUri) &&
-            !UriValidationHelper.IsValidHttpOrHttpsUri(input.BackChannelLogoutUri,
-                ValidationConstants.MaxLogoutUriLength))
-            errors.AddError("Input.BackChannelLogoutUri",
-                "Back-channel logout URI must be an absolute HTTP or HTTPS URL within the configured length limit.");
+        List<string> grantTypes = normalizedAuth.GrantTypes;
+        List<string> redirectUris = normalizedAuth.RedirectUris;
+        List<string> postLogoutUris = normalizedAuth.PostLogoutRedirectUris;
+        List<string> corsOrigins = normalizedAuth.CorsOrigins;
+        string? frontChannelLogoutUri = normalizedAuth.FrontChannelLogoutUri;
+        string? backChannelLogoutUri = normalizedAuth.BackChannelLogoutUri;
 
         if (errors.HasErrors)
             return await DenyAuthenticationValidationFailureAsync(clientId, errors, cancellationToken);
@@ -173,9 +127,9 @@ public partial class ClientDetailsService
                 proposed.RedirectUris = redirectUris;
                 proposed.PostLogoutRedirectUris = postLogoutUris;
                 proposed.AllowedCorsOrigins = corsOrigins;
-                proposed.FrontChannelLogoutUri = input.FrontChannelLogoutUri;
+                proposed.FrontChannelLogoutUri = frontChannelLogoutUri;
                 proposed.FrontChannelLogoutSessionRequired = input.FrontChannelLogoutSessionRequired;
-                proposed.BackChannelLogoutUri = input.BackChannelLogoutUri;
+                proposed.BackChannelLogoutUri = backChannelLogoutUri;
                 proposed.BackChannelLogoutSessionRequired = input.BackChannelLogoutSessionRequired;
                 string? validationError = await ValidateClientAsync(proposed, cancellationToken);
                 if (validationError is not null)
@@ -197,9 +151,9 @@ public partial class ClientDetailsService
                     uri => new ClientPostLogoutRedirectUri { PostLogoutRedirectUri = uri });
                 ReplaceCollection(client.AllowedCorsOrigins, corsOrigins,
                     origin => new ClientCorsOrigin { Origin = origin });
-                client.FrontChannelLogoutUri = input.FrontChannelLogoutUri;
+                client.FrontChannelLogoutUri = frontChannelLogoutUri;
                 client.FrontChannelLogoutSessionRequired = input.FrontChannelLogoutSessionRequired;
-                client.BackChannelLogoutUri = input.BackChannelLogoutUri;
+                client.BackChannelLogoutUri = backChannelLogoutUri;
                 client.BackChannelLogoutSessionRequired = input.BackChannelLogoutSessionRequired;
                 await _configurationDbContext.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);

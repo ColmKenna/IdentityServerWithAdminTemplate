@@ -235,61 +235,20 @@ public partial class ClientCreateService(
             errors.AddError("Description",
                 $"Description cannot exceed {ValidationConstants.MaxDescriptionLength} characters.");
 
-        List<string> redirectUris = input.RedirectUris?
-            .Where(u => !string.IsNullOrWhiteSpace(u))
-            .Select(u => u.Trim())
-            .Distinct()
-            .ToList() ?? [];
+        NormalizedClientAuthentication normalizedAuth = ClientAuthenticationValidator.ValidateAndNormalize(
+            input.GrantTypes,
+            input.RedirectUris,
+            input.PostLogoutRedirectUris,
+            input.CorsOrigins,
+            errors,
+            fieldPrefix: string.Empty,
+            requireGrantType: false,
+            validateLogoutUris: false);
 
-        foreach (string uri in redirectUris)
-            if (!UriValidationHelper.IsValidHttpOrHttpsUri(uri, ValidationConstants.MaxClientRedirectUriLength))
-            {
-                errors.AddError("RedirectUris", $"Redirect URI '{uri}' must be an absolute HTTP or HTTPS URL.");
-                break;
-            }
-
-        List<string> postLogoutUris = input.PostLogoutRedirectUris?
-            .Where(u => !string.IsNullOrWhiteSpace(u))
-            .Select(u => u.Trim())
-            .Distinct()
-            .ToList() ?? [];
-
-        foreach (string uri in postLogoutUris)
-            if (!UriValidationHelper.IsValidHttpOrHttpsUri(uri,
-                    ValidationConstants.MaxClientPostLogoutRedirectUriLength))
-            {
-                errors.AddError("PostLogoutRedirectUris",
-                    $"Post-logout redirect URI '{uri}' must be an absolute HTTP or HTTPS URL.");
-                break;
-            }
-
-        List<string> rawCorsOrigins = input.CorsOrigins?
-            .Where(o => !string.IsNullOrWhiteSpace(o))
-            .Select(o => o.Trim())
-            .ToList() ?? [];
-        var corsOrigins = new List<string>();
-        foreach (string origin in rawCorsOrigins)
-        {
-            if (!UriValidationHelper.TryNormalizeCorsOrigin(origin, ValidationConstants.MaxClientCorsOriginLength,
-                    out string normalizedOrigin))
-            {
-                errors.AddError("CorsOrigins",
-                    $"CORS origin '{origin}' must contain only an HTTP or HTTPS scheme, host, and optional port.");
-                break;
-            }
-
-            if (!corsOrigins.Contains(normalizedOrigin, StringComparer.OrdinalIgnoreCase))
-                corsOrigins.Add(normalizedOrigin);
-        }
-
-        List<string> grantTypes = input.GrantTypes?
-            .Where(grantType => !string.IsNullOrWhiteSpace(grantType))
-            .Select(grantType => grantType.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToList() ?? [];
-        if (grantTypes.Any(grantType => grantType.Length > ValidationConstants.MaxGrantTypeLength))
-            errors.AddError("GrantTypes",
-                $"Grant types cannot exceed {ValidationConstants.MaxGrantTypeLength} characters.");
+        List<string> redirectUris = normalizedAuth.RedirectUris;
+        List<string> postLogoutUris = normalizedAuth.PostLogoutRedirectUris;
+        List<string> corsOrigins = normalizedAuth.CorsOrigins;
+        List<string> grantTypes = normalizedAuth.GrantTypes;
 
         // Validate scopes against the durable resource sets. Never invent fallback scopes:
         // a name absent from both stores must be rejected rather than becoming active later.

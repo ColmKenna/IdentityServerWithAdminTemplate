@@ -1,5 +1,3 @@
-using IdentityServerProject.Services.Validation;
-
 namespace IdentityServerProject.Services.Clients;
 
 /// <summary>
@@ -40,41 +38,13 @@ public sealed record ClientEndpoints
     /// <summary>
     ///     Normalizes and deduplicates collections in the client endpoints.
     /// </summary>
-    public ClientEndpoints Normalize()
-    {
-        var normalizedRedirects = (RedirectUris ?? [])
-            .Where(u => !string.IsNullOrWhiteSpace(u))
-            .Select(u => u.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
-
-        var normalizedPostLogout = (PostLogoutRedirectUris ?? [])
-            .Where(u => !string.IsNullOrWhiteSpace(u))
-            .Select(u => u.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
-
-        var normalizedCors = new List<string>();
-        foreach (string origin in (AllowedCorsOrigins ?? []).Where(o => !string.IsNullOrWhiteSpace(o)))
-            if (UriValidationHelper.TryNormalizeCorsOrigin(origin, ValidationConstants.MaxClientCorsOriginLength,
-                    out string norm))
-            {
-                if (!normalizedCors.Contains(norm, StringComparer.OrdinalIgnoreCase)) normalizedCors.Add(norm);
-            }
-            else
-            {
-                string trimmed = origin.Trim();
-                if (!normalizedCors.Contains(trimmed, StringComparer.OrdinalIgnoreCase)) normalizedCors.Add(trimmed);
-            }
-
-        return this with
+    public ClientEndpoints Normalize() =>
+        this with
         {
-            RedirectUris = normalizedRedirects,
-            PostLogoutRedirectUris = normalizedPostLogout,
-            AllowedCorsOrigins = normalizedCors,
-            FrontChannelLogoutUri =
-            string.IsNullOrWhiteSpace(FrontChannelLogoutUri) ? null : FrontChannelLogoutUri.Trim(),
-            BackChannelLogoutUri = string.IsNullOrWhiteSpace(BackChannelLogoutUri) ? null : BackChannelLogoutUri.Trim()
+            RedirectUris = ClientAuthenticationValidator.NormalizeDistinctValues(RedirectUris),
+            PostLogoutRedirectUris = ClientAuthenticationValidator.NormalizeDistinctValues(PostLogoutRedirectUris),
+            AllowedCorsOrigins = ClientAuthenticationValidator.NormalizeCorsOrigins(AllowedCorsOrigins),
+            FrontChannelLogoutUri = ClientAuthenticationValidator.NormalizeOptionalUri(FrontChannelLogoutUri),
+            BackChannelLogoutUri = ClientAuthenticationValidator.NormalizeOptionalUri(BackChannelLogoutUri)
         };
-    }
 }
