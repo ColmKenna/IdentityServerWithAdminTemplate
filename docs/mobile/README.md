@@ -12,9 +12,9 @@ pipeline, the screens and their tests. Replace it with your own records (see
 
 | Project | What it is |
 |---|---|
-| `IdentityServerProject.Mobile.Core/` | Plain `net11.0` Razor class library: Blazor UI, SQLite store, sign-in, sync. No MAUI dependency, so it builds and is tested anywhere. |
-| `IdentityServerProject.Mobile/` | Thin MAUI shell (`BlazorWebView`) plus the four things only a platform can do: secure storage, the system browser, connectivity, and the app data path. |
-| `IdentityServerProject.Mobile.Core.Tests/` | xUnit and bUnit tests: services against real SQLite, the sync engine, sign-in, the HTTP client, and the pages. |
+| `src/IdentityServerProject.Mobile.Core/` | Plain `net11.0` Razor class library: Blazor UI, SQLite store, sign-in, sync. No MAUI dependency, so it builds and is tested anywhere. |
+| `src/IdentityServerProject.Mobile/` | Thin MAUI shell (`BlazorWebView`) plus the four things only a platform can do: secure storage, the system browser, connectivity, and the app data path. |
+| `tests/unit/IdentityServerProject.Mobile.Core.UnitTests/` | xUnit and bUnit tests: services against real SQLite, the sync engine, sign-in, the HTTP client, and the pages. |
 
 `IdentityServerProject.Mobile.Core` and its tests are in `Sales.slnx`, so CI builds and tests them.
 `IdentityServerProject.Mobile` is only in `IdentityServerProject.Mobile.slnx`, because restoring a MAUI project needs
@@ -30,7 +30,7 @@ browser, as RFC 8252 prescribes for native apps. A BFF exists to keep tokens out
 OS-protected storage instead, so the tokens live in the Android Keystore / iOS Keychain (`SecureStorage`).
 
 - **Refresh tokens** are rotated on every use, slide for 30 days, and are capped at 90 days
-  (`Config.MobileClient` in `IdentityServerProject/src/IdentityServerProject/Config.cs`). A phone can be out of
+  (`Config.MobileClient` in `src/IdentityServerProject/Config.cs`). A phone can be out of
   coverage for days and still sync.
 - **Offline sign-in** is the stored profile: opening the app never contacts the identity server.
 - **Sign-in always asks for credentials** (`prompt=login`), so a second person on a shared phone cannot ride the
@@ -42,8 +42,8 @@ OS-protected storage instead, so the tokens live in the Android Keystore / iOS K
 - If the server refuses the refresh token (revoked, expired) the session becomes *needs sign-in*: local data stays
   usable and a banner offers to sign in again; only syncing waits.
 
-`Config.cs` and `IdentityServerProject.Mobile.Core/MobileClientOptions.cs` (`ClientDefaults`) must agree on the client id,
-redirect URIs and scopes. `IdentityServerProject.Admin.Tests/Clients/MobileClientTests.cs` fails if they drift.
+`Config.cs` and `src/IdentityServerProject.Mobile.Core/MobileClientOptions.cs` (`ClientDefaults`) must agree on the client id,
+redirect URIs and scopes. `tests/integration/IdentityServerProject.Admin.IntegrationTests/Clients/MobileClientTests.cs` fails if they drift.
 
 ### Registering the client
 
@@ -77,7 +77,7 @@ rejects newer JDKs; pass `-p:JavaSdkDirectory=` or set `JAVA_HOME`). If you have
 3. Build and install:
 
    ```pwsh
-   dotnet build IdentityServerProject.Mobile/IdentityServerProject.Mobile.csproj -f net11.0-android37.1 -t:Install `
+   dotnet build src/IdentityServerProject.Mobile/IdentityServerProject.Mobile.csproj -f net11.0-android37.1 -t:Install `
      -p:EmbedAssembliesIntoApk=true `
      -p:JavaSdkDirectory="C:\Program Files\Android\openjdk\jdk-21.0.8" `
      -p:AdbTarget="-s <emulator-or-device-serial>"
@@ -98,7 +98,7 @@ still there and you are still signed in. (The very first sign-in needs a connect
 > (the device still signs out). Sign in again after a restart.
 
 **Physical device:** `localhost` is the phone itself. Expose the identity server on a trusted HTTPS address
-(for example a Dev Tunnel) and set `Mobile:Authority` in `IdentityServerProject.Mobile/appsettings.json`. A Release build
+(for example a Dev Tunnel) and set `Mobile:Authority` in `src/IdentityServerProject.Mobile/appsettings.json`. A Release build
 validates certificates normally, so it needs a real certificate on the server.
 
 ## Running on iOS
@@ -117,7 +117,7 @@ Sync is **off by default** (`Mobile:SyncEnabled`) because the template ships no 
 tokens, but the records belong to an API you build. While sync is off the app is a complete local app, edits are
 still queued, and the UI shows "On device".
 
-To turn it on, implement the contract in `IdentityServerProject.Mobile.Core/Sync/Contract/SyncContract.cs` in your API,
+To turn it on, implement the contract in `src/IdentityServerProject.Mobile.Core/Sync/Contract/SyncContract.cs` in your API,
 point `Mobile:ApiBaseAddress` at it (it defaults to the identity server's address), and set `Mobile:SyncEnabled` to `true`:
 
 ```
@@ -167,7 +167,7 @@ per-entity handlers.
 ## Development
 
 ```pwsh
-dotnet test IdentityServerProject.Mobile.Core.Tests        # no MAUI workload needed
+dotnet test tests/unit/IdentityServerProject.Mobile.Core.UnitTests  # no MAUI workload needed
 dotnet build IdentityServerProject.Mobile.slnx             # needs the Android workload and JDK 21
 ```
 

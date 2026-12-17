@@ -118,15 +118,20 @@ The `/Admin` section is restricted to users in the `SysAdmin` role and provides 
 
 ```text
 .
-├── IdentityServerProject/
-│   └── src/IdentityServerProject/       # Duende IdentityServer host & /Admin Razor Pages UI
-├── IdentityServerProject.Admin.Services # Domain services, validation & audit logic for Admin UI
-├── IdentityServerProject.Admin.Tests    # Unit, integration, characterization & audit coverage tests
-├── IdentityServerProject.Mobile.Core    # Mobile app: Blazor UI, SQLite store, sign-in, sync (plain net11.0)
-├── IdentityServerProject.Mobile.Core.Tests # Mobile app tests (xUnit + bUnit)
-├── IdentityServerProject.Mobile         # MAUI shell for Android and iOS
-├── AppHost/                             # .NET Aspire AppHost orchestrator
-├── ServiceDefaults/                     # Aspire service defaults (OTel, health checks, resilience)
+├── src/
+│   ├── IdentityServerProject/               # Duende IdentityServer host & /Admin Razor Pages UI
+│   ├── IdentityServerProject.Admin.Services/ # Domain services, validation & audit logic for Admin UI
+│   ├── IdentityServerProject.Mobile.Core/   # Mobile app: Blazor UI, SQLite store, sign-in, sync (plain net11.0)
+│   ├── IdentityServerProject.Mobile/        # MAUI shell for Android and iOS
+│   ├── AppHost/                             # .NET Aspire AppHost orchestrator
+│   └── ServiceDefaults/                     # Aspire service defaults (OTel, health checks, resilience)
+├── tests/
+│   ├── unit/
+│   │   ├── IdentityServerProject.Admin.UnitTests/       # Page models, services and policies, with no host or database server
+│   │   └── IdentityServerProject.Mobile.Core.UnitTests/ # Mobile app tests (xUnit + bUnit)
+│   ├── integration/
+│   │   └── IdentityServerProject.Admin.IntegrationTests/ # Hosted app (WebApplicationFactory) and SQL Server (Testcontainers)
+│   └── e2e/                                 # Browser tests against the running app (none yet)
 ├── docs/mobile/                         # Mobile app guide
 ├── scripts/                             # Utility scripts (e.g. migration bundle generation)
 ├── aspire.config.json                   # Aspire tooling entry point (names the AppHost project)
@@ -202,7 +207,7 @@ project-specific identity, so the rename script leaves them alone.
 Before launching via Aspire, configure the required development secrets for `AppHost`:
 
 ```pwsh
-cd AppHost
+cd src/AppHost
 
 dotnet user-secrets set "Parameters:sql-password"            "YourStrong@SA!Password"
 dotnet user-secrets set "Parameters:razor-client-secret"     "dev-secret-for-razor-client"
@@ -219,7 +224,7 @@ falling back to a committed credential.
 The AppHost uses Aspire 17.0.1. If you have an older Aspire CLI on your PATH, run `aspire update --self` before starting the AppHost.
 
 ```pwsh
-dotnet run --project AppHost
+dotnet run --project src/AppHost
 ```
 
 Aspire will output the URL for the **Aspire Dashboard**, from which you can monitor logs, traces, metrics, and inspect running endpoints.
@@ -270,7 +275,7 @@ dotnet user-secrets set "AdminBootstrap:Email"    "admin@your-company.example"
 dotnet user-secrets set "AdminBootstrap:Password" "<a strong password>"
 
 $env:ConnectionStrings__IdentityDb = "Server=...;Database=IdentityDb;User ID=...;Password=...;TrustServerCertificate=True"
-dotnet run --project IdentityServerProject/src/IdentityServerProject -- --bootstrap-admin
+dotnet run --project src/IdentityServerProject -- --bootstrap-admin
 ```
 
 Credentials come from configuration — user secrets, environment variables, or your platform's
@@ -292,7 +297,7 @@ are not set.
 
 ## Database Migrations
 
-Each `DbContext` has dedicated migrations under `IdentityServerProject/src/IdentityServerProject/Migrations`:
+Each `DbContext` has dedicated migrations under `src/IdentityServerProject/Migrations`:
 - `Migrations/Application` (`ApplicationDbContext`)
 - `Migrations/Configuration` (`ConfigurationDbContext`)
 - `Migrations/Operational` (`PersistedGrantDbContext`)
@@ -301,7 +306,7 @@ Each `DbContext` has dedicated migrations under `IdentityServerProject/src/Ident
 
 **In Development, nothing here is required.** The host applies pending migrations for all three
 contexts itself on startup, so a fresh clone reaches a running application with a single
-`dotnet run --project AppHost`. Re-running is a no-op once the schema is current.
+`dotnet run --project src/AppHost`. Re-running is a no-op once the schema is current.
 
 **Outside Development the host never creates or migrates schemas.** It verifies migration state and
 refuses to start when anything is pending, naming the bundle to run. Schema changes stay a
@@ -326,7 +331,7 @@ $sqlContainer = docker ps --filter "name=sqlserver" --format "{{.Names}}" | Sele
 if (-not $sqlContainer) { throw "No running AppHost SQL Server container was found." }
 
 $sqlPort = (docker port $sqlContainer 1433/tcp | Select-Object -First 1) -replace '^.*:', ''
-$secretLine = dotnet user-secrets list --project AppHost/AppHost.csproj |
+$secretLine = dotnet user-secrets list --project src/AppHost/AppHost.csproj |
     Where-Object { $_ -match '^Parameters:sql-password\s*=\s*(.+)$' } |
     Select-Object -First 1
 if (-not $secretLine) { throw "The AppHost SQL password is not configured." }
@@ -386,14 +391,19 @@ your own entities are in [docs/mobile/README.md](docs/mobile/README.md).
 # Whole solution
 dotnet test Sales.slnx
 
-# The admin services, page models, and integration suites
-dotnet test IdentityServerProject.Admin.Tests/IdentityServerProject.Admin.Tests.csproj
+# Unit tests only: fast, and no Docker or MAUI workload needed
+dotnet test tests/unit/IdentityServerProject.Admin.UnitTests
+dotnet test tests/unit/IdentityServerProject.Mobile.Core.UnitTests
 
-# The mobile app's library: services, sync, sign-in and pages (no Docker or MAUI workload needed)
-dotnet test IdentityServerProject.Mobile.Core.Tests/IdentityServerProject.Mobile.Core.Tests.csproj
+# Integration tests: the hosted admin console and real SQL Server
+dotnet test tests/integration/IdentityServerProject.Admin.IntegrationTests
 ```
 
-**Docker must be running.** A portion of the suite provisions real SQL Server containers via
+Tests are grouped by what they need to run. `tests/unit` holds tests that run in process with no web host or
+database server (in-memory SQLite is allowed). `tests/integration` holds tests that start the app through
+`WebApplicationFactory` or use SQL Server. `tests/e2e` is reserved for browser tests against the running app.
+
+**Docker must be running** for the integration tests. A portion of them provisions real SQL Server containers via
 Testcontainers to cover migration adoption, concurrency, and cross-instance behaviour that an
 in-memory provider cannot represent. Without a container runtime those tests fail to connect
 rather than skipping.
@@ -401,7 +411,7 @@ rather than skipping.
 Front-end component tests for the admin console pages are run separately with Node:
 
 ```pwsh
-cd IdentityServerProject/src/IdentityServerProject
+cd src/IdentityServerProject
 npm install
 npm run test:admin-ui
 ```

@@ -93,12 +93,12 @@ function Invoke-Rename {
 
 function Test-HostProjectPresent {
     param([string]$Root, [string]$Prefix)
-    Test-Path -LiteralPath (Join-Path $Root "$Prefix/src/$Prefix/$Prefix.csproj")
+    Test-Path -LiteralPath (Join-Path $Root "src/$Prefix/$Prefix.csproj")
 }
 
 function Get-UserSecretsId {
     param([string]$Root, [string]$Prefix)
-    $projectFile = Join-Path $Root "$Prefix/src/$Prefix/$Prefix.csproj"
+    $projectFile = Join-Path $Root "src/$Prefix/$Prefix.csproj"
     $content = [System.IO.File]::ReadAllText($projectFile)
     if ($content -match '<UserSecretsId>(.*?)</UserSecretsId>') { return $Matches[1] }
     return $null
@@ -140,10 +140,12 @@ try {
     $exit = Invoke-Rename -Root $copyA -ScriptArguments @('-NewPrefix', $PrefixA, '-Force')
     Assert-That -Condition ($exit -eq 0) -Because 'rename succeeds'
     Assert-That -Condition (Test-HostProjectPresent -Root $copyA -Prefix $PrefixA) -Because 'host project moved to the new prefix'
-    Assert-That -Condition (-not (Test-Path -LiteralPath (Join-Path $copyA $OldPrefix))) -Because 'no directory keeps the old prefix'
+    Assert-That -Condition (-not (Test-Path -LiteralPath (Join-Path $copyA "src/$OldPrefix"))) -Because 'no directory keeps the old prefix'
     Assert-That -Condition (Test-Path -LiteralPath (Join-Path $copyA "$PrefixA.slnx")) -Because 'the solution file is renamed'
-    Assert-That -Condition (Test-Path -LiteralPath (Join-Path $copyA "$PrefixA.Admin.Tests/$PrefixA.Admin.Tests.csproj")) `
-        -Because 'the test project is renamed'
+    Assert-That -Condition (Test-Path -LiteralPath (Join-Path $copyA "tests/integration/$PrefixA.Admin.IntegrationTests/$PrefixA.Admin.IntegrationTests.csproj")) `
+        -Because 'the integration test project is renamed'
+    Assert-That -Condition (Test-Path -LiteralPath (Join-Path $copyA "tests/unit/$PrefixA.Admin.UnitTests/$PrefixA.Admin.UnitTests.csproj")) `
+        -Because 'the unit test project is renamed'
 
     $residual = Get-ChildItem -LiteralPath $copyA -Recurse -File |
         Where-Object { $_.Extension -in @('.cs', '.csproj', '.slnx', '.cshtml', '.json', '.razor', '.xaml', '.plist', '.html', '.xml') } |
@@ -152,7 +154,7 @@ try {
     Assert-That -Condition ($null -eq $residual -or $residual.Count -eq 0) `
         -Because "no source file still mentions '$OldPrefix'"
 
-    $migrationsDirectory = Join-Path $copyA "$PrefixA/src/$PrefixA/Migrations"
+    $migrationsDirectory = Join-Path $copyA "src/$PrefixA/Migrations"
     Assert-That -Condition (Test-Path -LiteralPath (Join-Path $migrationsDirectory 'Application')) `
         -Because 'migration history is preserved, not regenerated'
 
@@ -162,18 +164,18 @@ try {
     Assert-That -Condition (Test-Path -LiteralPath $mobileSolution) -Because 'the mobile solution is renamed alongside the main one'
     Assert-That -Condition (Select-String -LiteralPath $mobileSolution -Pattern "$PrefixA.Mobile/$PrefixA.Mobile.csproj" -SimpleMatch -Quiet) `
         -Because 'the mobile solution points at the renamed app project'
-    Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyA "$PrefixA.slnx") -Pattern "$PrefixA.Mobile.Core.Tests" -SimpleMatch -Quiet) `
+    Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyA "$PrefixA.slnx") -Pattern "$PrefixA.Mobile.Core.UnitTests" -SimpleMatch -Quiet) `
         -Because 'the main solution still holds the mobile library and its tests'
 
-    $mainPage = Join-Path $copyA "$PrefixA.Mobile/MainPage.xaml"
+    $mainPage = Join-Path $copyA "src/$PrefixA.Mobile/MainPage.xaml"
     Assert-That -Condition (Select-String -LiteralPath $mainPage -Pattern "x:Class=`"$PrefixA.Mobile.MainPage`"" -SimpleMatch -Quiet) `
         -Because 'XAML class names are rewritten, so the app still compiles'
 
     # Android matches the redirect scheme case-sensitively, so a mixed-case com.example.Contoso.Identity
     # would leave sign-in unable to return to the app.
     $expectedAppId = 'com.example.' + ($PrefixA -replace '[^A-Za-z0-9]', '').ToLowerInvariant()
-    foreach ($relative in @("$PrefixA.Mobile.Core/MobileClientOptions.cs", "$PrefixA/src/$PrefixA/Config.cs",
-                            "$PrefixA.Mobile/$PrefixA.Mobile.csproj", "$PrefixA.Mobile/Platforms/iOS/Info.plist")) {
+    foreach ($relative in @("src/$PrefixA.Mobile.Core/MobileClientOptions.cs", "src/$PrefixA/Config.cs",
+                            "src/$PrefixA.Mobile/$PrefixA.Mobile.csproj", "src/$PrefixA.Mobile/Platforms/iOS/Info.plist")) {
         Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyA $relative) -Pattern $expectedAppId -SimpleMatch -CaseSensitive -Quiet) `
             -Because "$relative uses the lowercase app id '$expectedAppId'"
     }
@@ -193,11 +195,11 @@ try {
             -Pattern "$PrefixA.slnx" -SimpleMatch -Quiet) `
         -Because 'the CI workflow targets the renamed solution'
 
-    $projectPath = "../$PrefixA/src/$PrefixA/$PrefixA.csproj"
-    Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyA 'AppHost/AppHost.cs') `
+    $projectPath = "../$PrefixA/$PrefixA.csproj"
+    Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyA 'src/AppHost/AppHost.cs') `
             -Pattern $projectPath -SimpleMatch -Quiet) `
         -Because 'Aspire points to the renamed server project'
-    Assert-That -Condition (Test-Path -LiteralPath (Join-Path "$copyA/AppHost" $projectPath)) `
+    Assert-That -Condition (Test-Path -LiteralPath (Join-Path "$copyA/src/AppHost" $projectPath)) `
         -Because 'the project path resolves relative to the AppHost'
 
     Write-Host "  building $PrefixA.slnx ..."
@@ -232,10 +234,10 @@ try {
     $exit = Invoke-Rename -Root $copyB -ScriptArguments @('-NewPrefix', $PrefixB, '-AppId', 'com.acme.auth', '-HttpsPort', '5101', '-Force')
     Assert-That -Condition ($exit -eq 0) -Because 'rename succeeds'
 
-    Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyB "$PrefixB/src/$PrefixB/Config.cs") `
+    Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyB "src/$PrefixB/Config.cs") `
             -Pattern 'com.acme.auth://callback' -SimpleMatch -CaseSensitive -Quiet) `
         -Because 'an explicit -AppId becomes the redirect scheme the client is registered with'
-    Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyB "$PrefixB.Mobile/appsettings.json") `
+    Assert-That -Condition (Select-String -LiteralPath (Join-Path $copyB "src/$PrefixB.Mobile/appsettings.json") `
             -Pattern 'https://localhost:5101' -SimpleMatch -Quiet) `
         -Because '-HttpsPort reaches the mobile app''s identity server address'
 
@@ -252,8 +254,8 @@ try {
     Assert-That -Condition ($null -ne $secretsA -and $null -ne $secretsB -and $secretsA -ne $secretsB) `
         -Because 'the two instances got different UserSecretsId values'
 
-    $volumeA = Select-String -LiteralPath (Join-Path $copyA 'AppHost/AppHost.cs') -Pattern 'WithDataVolume\("(.+?)"\)'
-    $volumeB = Select-String -LiteralPath (Join-Path $copyB 'AppHost/AppHost.cs') -Pattern 'WithDataVolume\("(.+?)"\)'
+    $volumeA = Select-String -LiteralPath (Join-Path $copyA 'src/AppHost/AppHost.cs') -Pattern 'WithDataVolume\("(.+?)"\)'
+    $volumeB = Select-String -LiteralPath (Join-Path $copyB 'src/AppHost/AppHost.cs') -Pattern 'WithDataVolume\("(.+?)"\)'
     Assert-That -Condition ($null -ne $volumeA -and $null -ne $volumeB -and $volumeA.Line -ne $volumeB.Line) `
         -Because 'the two instances got different SQL Server data volumes'
 } finally {

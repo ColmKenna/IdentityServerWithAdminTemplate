@@ -180,11 +180,11 @@ if ([string]::IsNullOrWhiteSpace($RepositoryRoot)) {
 }
 $Root = (Resolve-Path -LiteralPath $RepositoryRoot).Path
 
-$HostProjectFile = Join-Path $Root "$OldPrefix/src/$OldPrefix/$OldPrefix.csproj"
+$HostProjectFile = Join-Path $Root "src/$OldPrefix/$OldPrefix.csproj"
 if (-not (Test-Path -LiteralPath $HostProjectFile)) {
     Fail @"
 '$Root' does not look like an un-renamed copy of this template — expected to find
-$OldPrefix/src/$OldPrefix/$OldPrefix.csproj.
+src/$OldPrefix/$OldPrefix.csproj.
 If you have already run this script, the rename is done; re-running it is not supported.
 "@
 }
@@ -303,12 +303,12 @@ Write-Change "mobile app id and sign-in scheme -> $AppId"
 # A named data volume, so two generated instances do not share one SQL Server data directory.
 # Left unnamed, Aspire derives the name from the AppHost project — which this script does not
 # rename, so both instances would land on the same volume and the same databases.
-$appHostFile = Join-Path $Root 'AppHost/AppHost.cs'
+$appHostFile = Join-Path $Root 'src/AppHost/AppHost.cs'
 if (Test-Path -LiteralPath $appHostFile) {
     $content = [System.IO.File]::ReadAllText($appHostFile)
     $updated = $content -replace '\.WithDataVolume\(\s*\)', ".WithDataVolume(`"$VolumeName`")"
     if ($updated -ne $content) {
-        Write-Change "AppHost/AppHost.cs -> data volume '$VolumeName'"
+        Write-Change "src/AppHost/AppHost.cs -> data volume '$VolumeName'"
         if (-not $Preview) { [System.IO.File]::WriteAllText($appHostFile, $updated, $utf8NoBom) }
     }
 
@@ -316,7 +316,7 @@ if (Test-Path -LiteralPath $appHostFile) {
         $content = [System.IO.File]::ReadAllText($appHostFile)
         $updated = $content -replace "WithHttpsEndpoint\(\s*$DefaultHttpsPort\s*,", "WithHttpsEndpoint($HttpsPort,"
         if ($updated -ne $content) {
-            Write-Change "AppHost/AppHost.cs -> HTTPS endpoint $HttpsPort"
+            Write-Change "src/AppHost/AppHost.cs -> HTTPS endpoint $HttpsPort"
             if (-not $Preview) { [System.IO.File]::WriteAllText($appHostFile, $updated, $utf8NoBom) }
         }
     }
@@ -336,9 +336,9 @@ if ($HttpsPort -ne 0) {
     # The mobile app defaults to the identity server's address, and its guide tells you to forward that
     # port to the emulator. Files are not renamed until step 5, so these paths still carry the old prefix.
     $mobileFiles = @(
-        "$OldPrefix.Mobile.Core/MobileClientOptions.cs",
-        "$OldPrefix.Mobile/appsettings.json",
-        "$OldPrefix.Mobile/Services/DevelopmentCertificate.cs",
+        "src/$OldPrefix.Mobile.Core/MobileClientOptions.cs",
+        "src/$OldPrefix.Mobile/appsettings.json",
+        "src/$OldPrefix.Mobile/Services/DevelopmentCertificate.cs",
         'docs/mobile/README.md'
     )
     foreach ($relative in $mobileFiles) {
