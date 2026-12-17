@@ -23,10 +23,33 @@ public sealed class EfIdentityDiagnosticsStore(ApplicationDbContext dbContext) :
             .Distinct()
             .ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<ReservedClaimHolder>> GetClaimHoldersAsync(
+    public async Task<int> CountClaimHoldersAsync(
         IReadOnlyCollection<string> claimTypes,
         CancellationToken cancellationToken = default)
     {
+        if (claimTypes.Count == 0)
+            return 0;
+
+        return await _dbContext.UserClaims
+            .AsNoTracking()
+            .Where(c => c.ClaimType != null && claimTypes.Contains(c.ClaimType))
+            .CountAsync(cancellationToken);
+    }
+
+    public async Task<ClaimHoldersPage> GetClaimHoldersAsync(
+        IReadOnlyCollection<string> claimTypes,
+        int maxRows = IIdentityDiagnosticsStore.DefaultMaxClaimHolders,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxRows);
+
+        if (claimTypes.Count == 0)
+            return new ClaimHoldersPage([], 0);
+
+        int totalCount = await CountClaimHoldersAsync(claimTypes, cancellationToken);
+        if (totalCount == 0 || maxRows == 0)
+            return new ClaimHoldersPage([], totalCount);
+
         // Projects into an anonymous, DB-translatable shape first: UserId's explicit string
         // conversion cannot be translated to SQL, so the typed wrapping happens client-side below.
         var rows = await (
@@ -40,14 +63,18 @@ public sealed class EfIdentityDiagnosticsStore(ApplicationDbContext dbContext) :
                 UserName = user.UserName ?? user.Id,
                 ClaimType = claim.ClaimType!,
                 ClaimValue = claim.ClaimValue ?? string.Empty
-            }).ToListAsync(cancellationToken);
+            })
+            .Take(maxRows)
+            .ToListAsync(cancellationToken);
 
-        return rows.Select(r => new ReservedClaimHolder
+        List<ReservedClaimHolder> holders = rows.Select(r => new ReservedClaimHolder
         {
             UserId = UserId.Create(r.UserId),
             UserName = r.UserName,
             ClaimType = r.ClaimType,
             ClaimValue = r.ClaimValue
         }).ToList();
+
+        return new ClaimHoldersPage(holders, totalCount);
     }
 }

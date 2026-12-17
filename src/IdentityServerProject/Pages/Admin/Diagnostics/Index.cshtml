@@ -33,22 +33,32 @@
         Remove them from the user's Claims tab.
     </p>
 
-    @if (Model.Diagnostics.ReservedClaimHolders.Count == 0)
+    @if (Model.Diagnostics.ReservedClaimHolders.Count == 0 && Model.Diagnostics.TotalReservedClaimHolders == 0)
     {
         <div class="empty-state" id="reserved-claims-empty">No users hold a reserved claim type.</div>
     }
     else
     {
-        <ul class="plain-list" id="reserved-claim-holders">
-            @foreach (var holder in Model.Diagnostics.ReservedClaimHolders)
-            {
-                <li class="diagnostic-list-row">
-                    <a asp-page="/Admin/Users/Details" asp-route-id="@holder.UserId"
-                       asp-route-tab="claims">@holder.UserName</a>
-                    <code>@holder.ClaimType</code> = <code>@holder.ClaimValue</code>
-                </li>
-            }
-        </ul>
+        @if (Model.Diagnostics.ReservedClaimHoldersTruncated)
+        {
+            <p class="text-muted diagnostics-intro" id="reserved-claim-holders-truncated">
+                Showing @Model.Diagnostics.ReservedClaimHolders.Count of @Model.Diagnostics.TotalReservedClaimHolders reserved user claims.
+            </p>
+        }
+
+        @if (Model.Diagnostics.ReservedClaimHolders.Count > 0)
+        {
+            <ul class="plain-list" id="reserved-claim-holders">
+                @foreach (var holder in Model.Diagnostics.ReservedClaimHolders)
+                {
+                    <li class="diagnostic-list-row">
+                        <a asp-page="/Admin/Users/Details" asp-route-id="@holder.UserId"
+                           asp-route-tab="claims">@holder.UserName</a>
+                        <code>@holder.ClaimType</code> = <code>@holder.ClaimValue</code>
+                    </li>
+                }
+            </ul>
+        }
     }
 </div>
 

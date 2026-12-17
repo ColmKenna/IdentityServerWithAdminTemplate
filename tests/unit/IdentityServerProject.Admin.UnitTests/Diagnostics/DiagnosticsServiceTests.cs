@@ -445,10 +445,21 @@ public class DiagnosticsServiceTests(ITestOutputHelper output)
         public Task<IReadOnlyList<string>> GetDistinctUserClaimTypesAsync(CancellationToken cancellationToken = default) =>
             RunExclusiveAsync(nameof(GetDistinctUserClaimTypesAsync), () => GetDistinctClaimTypesHandler(cancellationToken));
 
-        public Task<IReadOnlyList<ReservedClaimHolder>> GetClaimHoldersAsync(
+        public Task<int> CountClaimHoldersAsync(
             IReadOnlyCollection<string> claimTypes,
             CancellationToken cancellationToken = default) =>
-            RunExclusiveAsync(nameof(GetClaimHoldersAsync), () => GetClaimHoldersHandler(claimTypes, cancellationToken));
+            RunExclusiveAsync(nameof(CountClaimHoldersAsync), async () =>
+                (await GetClaimHoldersHandler(claimTypes, cancellationToken)).Count);
+
+        public Task<ClaimHoldersPage> GetClaimHoldersAsync(
+            IReadOnlyCollection<string> claimTypes,
+            int maxRows = IIdentityDiagnosticsStore.DefaultMaxClaimHolders,
+            CancellationToken cancellationToken = default) =>
+            RunExclusiveAsync(nameof(GetClaimHoldersAsync), async () =>
+            {
+                IReadOnlyList<ReservedClaimHolder> holders = await GetClaimHoldersHandler(claimTypes, cancellationToken);
+                return new ClaimHoldersPage(holders.Take(maxRows).ToList(), holders.Count);
+            });
 
         private async Task<T> RunExclusiveAsync<T>(string methodName, Func<Task<T>> action)
         {

@@ -22,10 +22,27 @@ public class DiagnosticsService(
     private readonly PersistedGrantDbContext _persistedGrantDbContext = persistedGrantDbContext;
     private readonly ReservedClaimTypePolicy _reservedClaimTypes = reservedClaimTypes;
 
-    public async Task<DiagnosticsModel> GetDiagnosticsAsync(CancellationToken cancellationToken = default)
+    public Task<DiagnosticsModel> GetDiagnosticsAsync(CancellationToken cancellationToken = default) =>
+        GetDiagnosticsAsync(IIdentityDiagnosticsStore.DefaultMaxClaimHolders, cancellationToken);
+
+    public Task<DiagnosticsModel> GetDiagnosticsAsync(
+        int maxReservedClaimHolders,
+        CancellationToken cancellationToken = default)
     {
-        Task<(StoreHealthStatus Health, List<ReservedClaimHolder> ReservedClaimHolders)> identityLaneTask =
-            CheckIdentityStoreLaneAsync(cancellationToken);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxReservedClaimHolders);
+        return GetDiagnosticsCoreAsync(includeHolders: true, maxReservedClaimHolders, cancellationToken);
+    }
+
+    public Task<DiagnosticsModel> GetDashboardDiagnosticsAsync(CancellationToken cancellationToken = default) =>
+        GetDiagnosticsCoreAsync(includeHolders: false, maxReservedClaimHolders: 0, cancellationToken);
+
+    private async Task<DiagnosticsModel> GetDiagnosticsCoreAsync(
+        bool includeHolders,
+        int maxReservedClaimHolders,
+        CancellationToken cancellationToken)
+    {
+        Task<IdentityStoreDiagnostics> identityLaneTask =
+            CheckIdentityStoreLaneAsync(includeHolders, maxReservedClaimHolders, cancellationToken);
         Task<StoreHealthStatus> configurationStoreTask = CheckStoreAsync(
             "Configuration Store",
             _configurationDbContext.Database.CanConnectAsync,
@@ -36,11 +53,12 @@ public class DiagnosticsService(
             _persistedGrantDbContext.Database.CanConnectAsync,
             _logger,
             cancellationToken);
-        Task<KeyMaterialDiagnostics> keyMaterialLaneTask = CheckKeyMaterialLaneAsync(cancellationToken);
+        Task<KeyMaterialDiagnostics> keyMaterialLaneTask =
+            CheckKeyMaterialLaneAsync(includeValidationKeys: includeHolders, cancellationToken);
 
         await Task.WhenAll(identityLaneTask, configurationStoreTask, operationalStoreTask, keyMaterialLaneTask);
 
-        (StoreHealthStatus identityHealth, List<ReservedClaimHolder> reservedClaimHolders) = await identityLaneTask;
+        IdentityStoreDiagnostics identity = await identityLaneTask;
         StoreHealthStatus configurationHealth = await configurationStoreTask;
         StoreHealthStatus operationalHealth = await operationalStoreTask;
         KeyMaterialDiagnostics keyMaterial = await keyMaterialLaneTask;
@@ -49,19 +67,22 @@ public class DiagnosticsService(
         {
             StoreHealth =
             {
-                identityHealth,
+                identity.Health,
                 configurationHealth,
                 operationalHealth
             },
             SigningKeyId = keyMaterial.SigningKeyId,
             SigningAlgorithm = keyMaterial.SigningAlgorithm,
             ActiveValidationKeys = keyMaterial.ActiveValidationKeys,
-            ReservedClaimHolders = reservedClaimHolders
+            ReservedClaimHolders = identity.ReservedClaimHolders,
+            TotalReservedClaimHolders = identity.TotalReservedClaimHolders
         };
     }
 
-    private async Task<(StoreHealthStatus Health, List<ReservedClaimHolder> ReservedClaimHolders)>
-        CheckIdentityStoreLaneAsync(CancellationToken cancellationToken)
+    private async Task<IdentityStoreDiagnostics> CheckIdentityStoreLaneAsync(
+        bool includeHolders,
+        int maxReservedClaimHolders,
+        CancellationToken cancellationToken)
     {
         // Keep connectivity and reserved-claim queries strictly sequential because
         // EfIdentityDiagnosticsStore shares one scoped ApplicationDbContext instance.
@@ -71,21 +92,24 @@ public class DiagnosticsService(
             _logger,
             cancellationToken);
 
-        List<ReservedClaimHolder> reservedClaimHolders;
         try
         {
-            reservedClaimHolders = await FindReservedClaimHoldersAsync(cancellationToken);
+            if (!includeHolders)
+                return new IdentityStoreDiagnostics(health, [], await CountReservedClaimHoldersAsync(cancellationToken));
+
+            ClaimHoldersPage page = await FindReservedClaimHoldersAsync(maxReservedClaimHolders, cancellationToken);
+            return new IdentityStoreDiagnostics(health, page.Holders.ToList(), page.TotalCount);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to query reserved claim holders.");
-            reservedClaimHolders = [];
+            return new IdentityStoreDiagnostics(health, [], 0);
         }
-
-        return (health, reservedClaimHolders);
     }
 
-    private async Task<KeyMaterialDiagnostics> CheckKeyMaterialLaneAsync(CancellationToken cancellationToken)
+    private async Task<KeyMaterialDiagnostics> CheckKeyMaterialLaneAsync(
+        bool includeValidationKeys,
+        CancellationToken cancellationToken)
     {
         string? signingKeyId;
         string? signingAlgorithm;
@@ -102,6 +126,9 @@ public class DiagnosticsService(
             signingKeyId = "(error)";
             signingAlgorithm = "(error)";
         }
+
+        if (!includeValidationKeys)
+            return new KeyMaterialDiagnostics(signingKeyId, signingAlgorithm, []);
 
         List<SigningKeySummary> activeValidationKeys;
         try
@@ -126,6 +153,11 @@ public class DiagnosticsService(
         return new KeyMaterialDiagnostics(signingKeyId, signingAlgorithm, activeValidationKeys);
     }
 
+    private readonly record struct IdentityStoreDiagnostics(
+        StoreHealthStatus Health,
+        List<ReservedClaimHolder> ReservedClaimHolders,
+        int TotalReservedClaimHolders);
+
     private readonly record struct KeyMaterialDiagnostics(
         string? SigningKeyId,
         string? SigningAlgorithm,
@@ -142,21 +174,35 @@ public class DiagnosticsService(
     ///     whatever the row count — filtered in memory against the authoritative policy, and only the
     ///     matching types are then fetched with their holders.
     /// </remarks>
-    private async Task<List<ReservedClaimHolder>> FindReservedClaimHoldersAsync(CancellationToken cancellationToken)
+    private async Task<List<string>> FindReservedClaimTypesAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<string> distinctClaimTypes =
             await _identityStore.GetDistinctUserClaimTypesAsync(cancellationToken);
 
-        var reservedClaimTypes = distinctClaimTypes
+        return distinctClaimTypes
             .Where(t => _reservedClaimTypes.IsReserved(t))
             .ToList();
+    }
 
+    private async Task<int> CountReservedClaimHoldersAsync(CancellationToken cancellationToken)
+    {
+        List<string> reservedClaimTypes = await FindReservedClaimTypesAsync(cancellationToken);
         if (reservedClaimTypes.Count == 0)
-            return new List<ReservedClaimHolder>();
+            return 0;
 
-        IReadOnlyList<ReservedClaimHolder> holders =
-            await _identityStore.GetClaimHoldersAsync(reservedClaimTypes, cancellationToken);
-        return holders.ToList();
+        return await _identityStore.CountClaimHoldersAsync(reservedClaimTypes, cancellationToken);
+    }
+
+    private async Task<ClaimHoldersPage> FindReservedClaimHoldersAsync(
+        int maxReservedClaimHolders,
+        CancellationToken cancellationToken)
+    {
+        List<string> reservedClaimTypes = await FindReservedClaimTypesAsync(cancellationToken);
+        if (reservedClaimTypes.Count == 0)
+            return new ClaimHoldersPage([], 0);
+
+        return await _identityStore.GetClaimHoldersAsync(
+            reservedClaimTypes, maxReservedClaimHolders, cancellationToken);
     }
 
     private static async Task<StoreHealthStatus> CheckStoreAsync(

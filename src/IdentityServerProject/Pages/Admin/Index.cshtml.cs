@@ -34,7 +34,7 @@ public class IndexModel(IDiagnosticsService diagnosticsService) : PageModel
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
-        DiagnosticsModel diagnostics = await _diagnosticsService.GetDiagnosticsAsync(cancellationToken);
+        DiagnosticsModel diagnostics = await _diagnosticsService.GetDashboardDiagnosticsAsync(cancellationToken);
 
         var issues = new List<string>();
 
@@ -44,11 +44,13 @@ public class IndexModel(IDiagnosticsService diagnosticsService) : PageModel
         if (string.IsNullOrEmpty(diagnostics.SigningKeyId))
             issues.Add("No active signing key is configured.");
 
-        if (diagnostics.ReservedClaimHolders.Count > 0)
+        int reservedClaimCount = Math.Max(
+            diagnostics.TotalReservedClaimHolders,
+            diagnostics.ReservedClaimHolders.Count);
+        if (reservedClaimCount > 0)
         {
-            int count = diagnostics.ReservedClaimHolders.Count;
             issues.Add(
-                $"{count} user{(count == 1 ? "" : "s")} holding unauthorized reserved claim type{(count == 1 ? "" : "s")}.");
+                $"{reservedClaimCount} user{(reservedClaimCount == 1 ? "" : "s")} holding unauthorized reserved claim type{(reservedClaimCount == 1 ? "" : "s")}.");
         }
 
         Issues = issues;
