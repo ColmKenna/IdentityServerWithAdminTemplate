@@ -190,6 +190,9 @@ public sealed class NotesSearchTests : ClientComponentContext
                 : inner.SearchPageAsync(term, skip, take, cancellationToken);
         }
 
+        public Task<NoteHomeSummary> GetHomeSummaryAsync(int recentCount = 5, CancellationToken cancellationToken = default) =>
+            inner.GetHomeSummaryAsync(recentCount, cancellationToken);
+
         public Task<Note?> GetAsync(Guid id, CancellationToken cancellationToken = default) => inner.GetAsync(id, cancellationToken);
         public Task<Note> SaveAsync(Note note, CancellationToken cancellationToken = default) => inner.SaveAsync(note, cancellationToken);
         public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default) => inner.DeleteAsync(id, cancellationToken);
