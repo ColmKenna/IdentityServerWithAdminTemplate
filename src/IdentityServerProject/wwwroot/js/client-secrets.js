@@ -19,6 +19,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 descriptionText.textContent = description;
             }
 
+            modal._modalTrigger = this;
             if (typeof modal.showModal === 'function') {
                 modal.showModal();
             }

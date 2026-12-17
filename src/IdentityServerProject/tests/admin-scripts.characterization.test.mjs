@@ -318,3 +318,201 @@ test('identity resource templates populate fields, claims, and model-binding inp
     card.click();
     assert.equal(card.classList.contains('active'), true);
 });
+
+test('scope deletion dialog switches aria-describedby between blocked and confirm messages and restores focus on close', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(`
+        <button id="delete-referenced" data-action="delete-scope" data-delete-name="sales.read" data-reference-count="2"></button>
+        <button id="delete-unreferenced" data-action="delete-scope" data-delete-name="sales.write" data-reference-count="0"></button>
+        <dialog id="delete-scope-modal" class="modal" aria-describedby="delete-scope-modal-message">
+            <input id="delete-scope-modal-name-input" />
+            <span id="delete-scope-modal-name-text"></span>
+            <span id="delete-scope-modal-blocked-name-text"></span>
+            <span id="delete-scope-modal-blocked-count"></span>
+            <p id="delete-scope-modal-message"></p>
+            <p id="delete-scope-modal-blocked-message" hidden></p>
+            <button id="delete-scope-modal-confirm"></button>
+            <button id="cancel-btn" data-action="close-modal"></button>
+        </dialog>
+    `);
+    const {document, Event} = dom.window;
+    const dialog = document.getElementById('delete-scope-modal');
+    dialog.showModal = () => {};
+    dialog.close = () => {
+        dialog.dispatchEvent(new Event('close'));
+    };
+
+    await executeDomReadyScript(dom, script);
+
+    const referencedBtn = document.getElementById('delete-referenced');
+    referencedBtn.click();
+    assert.equal(dialog.getAttribute('aria-describedby'), 'delete-scope-modal-blocked-message');
+
+    document.getElementById('cancel-btn').focus();
+    document.getElementById('cancel-btn').click();
+    assert.equal(document.activeElement, referencedBtn);
+
+    const unreferencedBtn = document.getElementById('delete-unreferenced');
+    unreferencedBtn.click();
+    assert.equal(dialog.getAttribute('aria-describedby'), 'delete-scope-modal-message');
+
+    // Simulate Escape close (fires close event directly)
+    document.getElementById('cancel-btn').focus();
+    dialog.dispatchEvent(new Event('close'));
+    assert.equal(document.activeElement, unreferencedBtn);
+
+    // If trigger is disconnected before close, focus restoration does not throw
+    unreferencedBtn.click();
+    unreferencedBtn.remove();
+    assert.doesNotThrow(() => dialog.dispatchEvent(new Event('close')));
+});
+
+test('identity resource dialog updates aria-describedby for blocked and confirm states and restores focus on close', async () => {
+    const adminScript = await readProjectFile('wwwroot/js/admin.js');
+    const listScript = await readProjectFile('wwwroot/js/identity-resource-list.js');
+    const dom = createDom(`
+        <button id="delete-blocked" data-action="delete-resource" data-delete-name="openid" data-reference-count="0" data-non-editable="true"></button>
+        <button id="delete-allowed" data-action="delete-resource" data-delete-name="custom" data-reference-count="0" data-non-editable="false"></button>
+        <dialog id="delete-resource-modal" class="modal" aria-describedby="delete-resource-modal-message">
+            <input id="delete-resource-modal-name-input" />
+            <div id="delete-resource-modal-message"></div>
+            <div id="delete-resource-modal-blocked-message" hidden></div>
+            <span id="delete-resource-modal-name-text"></span>
+            <span id="delete-resource-modal-blocked-name-text"></span>
+            <span id="delete-resource-modal-blocked-count"></span>
+            <button id="delete-resource-modal-confirm"></button>
+            <button id="close-btn" data-action="close-modal"></button>
+        </dialog>
+    `);
+    const {document, Event} = dom.window;
+    const dialog = document.getElementById('delete-resource-modal');
+    dialog.showModal = () => {};
+    dialog.close = () => {
+        dialog.dispatchEvent(new Event('close'));
+    };
+
+    dom.window.eval(adminScript);
+    await executeDomReadyScript(dom, listScript);
+
+    const blockedBtn = document.getElementById('delete-blocked');
+    blockedBtn.click();
+    assert.equal(dialog.getAttribute('aria-describedby'), 'delete-resource-modal-blocked-message');
+
+    document.getElementById('close-btn').focus();
+    document.getElementById('close-btn').click();
+    assert.equal(document.activeElement, blockedBtn);
+
+    const allowedBtn = document.getElementById('delete-allowed');
+    allowedBtn.click();
+    assert.equal(dialog.getAttribute('aria-describedby'), 'delete-resource-modal-message');
+
+    document.getElementById('close-btn').focus();
+    dialog.dispatchEvent(new Event('close'));
+    assert.equal(document.activeElement, allowedBtn);
+});
+
+test('api editor, client secrets, and grant revocation dialogs restore focus to trigger on close', async () => {
+    const adminScript = await readProjectFile('wwwroot/js/admin.js');
+    const tabQueryScript = await readProjectFile('wwwroot/js/tab-query-sync.js');
+    const apiScript = await readProjectFile('wwwroot/js/api-resource-editor.js');
+    const secretScript = await readProjectFile('wwwroot/js/client-secrets.js');
+    const grantScript = await readProjectFile('wwwroot/js/grant-list.js');
+
+    // API editor modal
+    {
+        const dom = createDom(`
+            <button id="open-api-modal" data-action="open-modal" data-modal="revoke-secret-modal" data-secret-id="17"></button>
+            <dialog id="revoke-secret-modal" class="modal">
+                <input id="revoke-secret-id-input" />
+                <button id="cancel-api" data-action="close-modal"></button>
+            </dialog>
+        `);
+        const {document, Event} = dom.window;
+        const dialog = document.getElementById('revoke-secret-modal');
+        dialog.showModal = () => {};
+        dialog.close = () => dialog.dispatchEvent(new Event('close'));
+
+        dom.window.eval(tabQueryScript);
+        dom.window.eval(adminScript);
+        await executeDomReadyScript(dom, apiScript);
+
+        const trigger = document.getElementById('open-api-modal');
+        trigger.click();
+        document.getElementById('cancel-api').focus();
+        document.getElementById('cancel-api').click();
+        assert.equal(document.activeElement, trigger);
+    }
+
+    // Client secrets modal
+    {
+        const dom = createDom(`
+            <button id="open-secret-modal" data-action="revoke-secret" data-secret-id="4" data-secret-description="Q1 Key"></button>
+            <dialog id="revoke-secret-modal" class="modal">
+                <input id="revoke-secret-id-input" />
+                <span id="revoke-secret-modal-description-text"></span>
+                <button id="cancel-secret" data-action="close-modal"></button>
+            </dialog>
+        `);
+        const {document, Event} = dom.window;
+        const dialog = document.getElementById('revoke-secret-modal');
+        dialog.showModal = () => {};
+        dialog.close = () => dialog.dispatchEvent(new Event('close'));
+
+        dom.window.eval(adminScript);
+        await executeDomReadyScript(dom, secretScript);
+
+        const trigger = document.getElementById('open-secret-modal');
+        trigger.click();
+        document.getElementById('cancel-secret').focus();
+        document.getElementById('cancel-secret').click();
+        assert.equal(document.activeElement, trigger);
+    }
+
+    // Grant revocation modal
+    {
+        const dom = createDom(`
+            <button id="open-grant-modal" data-action="revoke-grant" data-grant-key="g1" data-client-name="Web" data-subject-id="u1"></button>
+            <dialog id="revoke-grant-modal" class="modal">
+                <input id="revoke-grant-modal-key-input" />
+                <span id="revoke-grant-modal-key-text"></span>
+                <span id="revoke-grant-modal-client-text"></span>
+                <span id="revoke-grant-modal-subject-text"></span>
+                <button id="cancel-grant" data-action="close-modal"></button>
+            </dialog>
+        `);
+        const {document, Event} = dom.window;
+        const dialog = document.getElementById('revoke-grant-modal');
+        dialog.showModal = () => {};
+        dialog.close = () => dialog.dispatchEvent(new Event('close'));
+
+        dom.window.eval(adminScript);
+        await executeDomReadyScript(dom, grantScript);
+
+        const trigger = document.getElementById('open-grant-modal');
+        trigger.click();
+        document.getElementById('cancel-grant').focus();
+        document.getElementById('cancel-grant').click();
+        assert.equal(document.activeElement, trigger);
+    }
+});
+
+test('identity resource template buttons toggle aria-pressed alongside active class', async () => {
+    const script = await readProjectFile('wwwroot/js/identity-resource-create.js');
+    const dom = createDom(`
+        <button id="preset-profile" class="preset-card" data-template="profile" aria-pressed="false"></button>
+        <button id="preset-email" class="preset-card" data-template="email" aria-pressed="false"></button>
+    `);
+
+    dom.window.eval(script);
+
+    const profileBtn = dom.window.document.getElementById('preset-profile');
+    const emailBtn = dom.window.document.getElementById('preset-email');
+
+    profileBtn.click();
+    assert.equal(profileBtn.getAttribute('aria-pressed'), 'true');
+    assert.equal(emailBtn.getAttribute('aria-pressed'), 'false');
+
+    emailBtn.click();
+    assert.equal(profileBtn.getAttribute('aria-pressed'), 'false');
+    assert.equal(emailBtn.getAttribute('aria-pressed'), 'true');
+});

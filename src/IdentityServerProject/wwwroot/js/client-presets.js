@@ -18,11 +18,9 @@ function selectPreset(presetKey) {
     document.getElementById('selected-preset-input').value = presetKey;
 
     document.querySelectorAll('.preset-card').forEach(c => {
-        if (c.dataset.preset === presetKey) {
-            c.classList.add('active');
-        } else {
-            c.classList.remove('active');
-        }
+        const isSelected = c.dataset.preset === presetKey;
+        c.classList.toggle('active', isSelected);
+        c.setAttribute('aria-pressed', String(isSelected));
     });
 
     const preset = getAvailablePresets().find(p => p.id === presetKey);
