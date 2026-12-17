@@ -8,8 +8,7 @@
  *     (table, rowgroup, row, columnheader, cell), visually hiding <thead> instead of display:none
  *     so column headers stay in the accessibility tree, and marking .small-screen-only visual
  *     labels aria-hidden="true" to avoid duplicate screen reader announcements.
- * Keep these patches intact if upgrading the upstream package (note: npm postinstall
- * copy-ck-responsive-table.js will overwrite this file unless upstream incorporates these fixes).
+ * Based on @colmkenna/ck-responsive-table-webcomponent 1.0.1. Preserve these changes on upgrade.
  */
 // global utilities (no @media here) — kept small and shared
 const baseCSS = `

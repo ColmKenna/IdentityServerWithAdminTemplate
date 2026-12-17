@@ -5,8 +5,7 @@
  *  2. Implement roving tabindex (0 on active tab, -1 on inactive tabs) in render() and setActiveTab().
  *  3. Replace fixed 450px panel height and hidden overflow with flexible auto height and visible overflow,
  *     and allow .tab-headings to wrap cleanly at 320px width and 200% zoom.
- * Keep these patches intact if upgrading the upstream package (note: npm postinstall copy-ck-tabs.js
- * will overwrite this file unless upstream incorporates these fixes).
+ * Based on @colmkenna/ck-tabs 1.0.4. Preserve these changes when updating the vendored file.
  */
 /**
  * Individual tab element that holds tab content and label
