@@ -183,6 +183,8 @@ public partial class ApiResourceEditorService
         {
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+
             await AuditSucceededAsync(
                 action,
                 name,

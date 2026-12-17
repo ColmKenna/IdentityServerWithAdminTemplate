@@ -5,6 +5,7 @@ using Duende.IdentityServer.EntityFramework.Mappers;
 using Duende.IdentityServer.Models;
 using Duende.IdentityServer.Validation;
 using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Caching;
 using IdentityServerProject.Services.Secrets;
 using IdentityServerProject.Services.Validation;
 using Microsoft.EntityFrameworkCore;
@@ -15,10 +16,12 @@ namespace IdentityServerProject.Services.Clients;
 public partial class ClientCreateService(
     ConfigurationDbContext configurationDbContext,
     IAuditWriter auditWriter,
-    IClientConfigurationValidator clientConfigurationValidator) : IClientCreateService
+    IClientConfigurationValidator clientConfigurationValidator,
+    IConfigurationStoreCacheInvalidator cacheInvalidator) : IClientCreateService
 {
     public const string PresetPropertyKey = "admin:preset";
     private readonly IAuditWriter _auditWriter = auditWriter;
+    private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly IClientConfigurationValidator _clientConfigurationValidator = clientConfigurationValidator;
 
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
@@ -180,6 +183,11 @@ public partial class ClientCreateService(
         {
             _configurationDbContext.Clients.Add(clonedClient);
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+            await _cacheInvalidator.InvalidateClientAsync(clientId!, cancellationToken);
+            if (clonedClient.AllowedCorsOrigins.Count > 0)
+                await _cacheInvalidator.InvalidateCorsOriginsAsync(
+                    clonedClient.AllowedCorsOrigins.Select(o => o.Origin), cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
@@ -391,6 +399,10 @@ public partial class ClientCreateService(
         {
             _configurationDbContext.Clients.Add(client);
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+            await _cacheInvalidator.InvalidateClientAsync(clientId!, cancellationToken);
+            if (corsOrigins.Count > 0)
+                await _cacheInvalidator.InvalidateCorsOriginsAsync(corsOrigins, cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,

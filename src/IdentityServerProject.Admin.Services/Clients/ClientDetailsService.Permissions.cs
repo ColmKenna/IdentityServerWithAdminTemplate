@@ -151,6 +151,8 @@ public partial class ClientDetailsService
         if (!outcome.Succeeded)
             return await DenyPermissionsFailedAsync(clientId, targetName, outcome, cancellationToken);
 
+        await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
+
         await _auditWriter.WriteAsync(new AdminAuditEvent(
             AuditCategory.Client, AuditAction.UpdatePermissions, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
             clientId, targetName, Details: "Updated allowed scopes"), cancellationToken);

@@ -46,6 +46,8 @@ public partial class ApiResourceEditorService
                 entity.Scopes.Add(new ApiResourceScope { Scope = scopeNameStr });
                 await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
+                await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+
                 await _auditWriter.WriteAsync(new AdminAuditEvent(
                     AuditCategory.ApiResource, AuditAction.AttachScope, AuditOutcome.Succeeded,
                     AuditReasonCode.Succeeded,
@@ -144,6 +146,8 @@ public partial class ApiResourceEditorService
                 await _configurationDbContext.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
 
+                await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+
                 await _auditWriter.WriteAsync(new AdminAuditEvent(
                     AuditCategory.ApiResource, AuditAction.CreateScope, AuditOutcome.Succeeded,
                     AuditReasonCode.Succeeded,
@@ -209,6 +213,8 @@ public partial class ApiResourceEditorService
         {
             entity.Scopes.Remove(scope);
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.ApiResource, AuditAction.DetachScope, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,

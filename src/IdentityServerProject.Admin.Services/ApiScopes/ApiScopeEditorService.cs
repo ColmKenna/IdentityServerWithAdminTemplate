@@ -1,6 +1,7 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Caching;
 using IdentityServerProject.Services.Scopes;
 using IdentityServerProject.Services.Validation;
 using Microsoft.EntityFrameworkCore;
@@ -9,9 +10,11 @@ namespace IdentityServerProject.Services.ApiScopes;
 
 public class ApiScopeEditorService(
     ConfigurationDbContext configurationDbContext,
-    IAuditWriter auditWriter) : IApiScopeEditorService
+    IAuditWriter auditWriter,
+    IConfigurationStoreCacheInvalidator cacheInvalidator) : IApiScopeEditorService
 {
     private readonly IAuditWriter _auditWriter = auditWriter;
+    private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
 
     public Task<AdminMutationResult> CreateAsync(CreateApiScopeCommand command,
@@ -83,6 +86,8 @@ public class ApiScopeEditorService(
 
             _configurationDbContext.ApiScopes.Add(newScope);
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.ApiScope, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
@@ -162,6 +167,8 @@ public class ApiScopeEditorService(
 
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.ApiScope, AuditAction.Update, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
                 name, displayName ?? name,
@@ -200,6 +207,8 @@ public class ApiScopeEditorService(
             {
                 entity.UserClaims.Add(new ApiScopeClaim { Type = claimType.Value });
                 await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+                await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
                 await _auditWriter.WriteAsync(new AdminAuditEvent(
                     AuditCategory.ApiScope, AuditAction.AddClaim, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
@@ -243,6 +252,8 @@ public class ApiScopeEditorService(
         {
             entity.UserClaims.Remove(claim);
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.ApiScope, AuditAction.RemoveClaim, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
