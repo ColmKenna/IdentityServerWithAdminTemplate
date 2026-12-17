@@ -21,7 +21,7 @@
 
     @if (Model.IsInteractive)
     {
-        <ck-tabs id="client-permissions-tabs" class="client-editor-tabs">
+        <ck-tabs id="client-permissions-tabs" class="client-editor-tabs" aria-label="Client permissions tabs">
             <ck-tab label="Identity Resources" active>
                 <p class="form-text tab-intro">These claims are returned in the ID token. <code>openid</code>
                     is required for interactive sign-in and cannot be removed.</p>

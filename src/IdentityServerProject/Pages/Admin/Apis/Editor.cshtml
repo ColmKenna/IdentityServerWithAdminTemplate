@@ -126,7 +126,7 @@
     @if (!Model.Editor.IsNew)
     {
         <ck-tab label="Secrets" data-tab="secrets" active="@(tab == "secrets" ? "active" : null)">
-            <ck-responsive-table class="editor-secrets-table" mobile-breakpoint="768px">
+            <ck-responsive-table class="editor-secrets-table" mobile-breakpoint="768px" aria-label="API resource secrets">
                 <ck-responsive-thead>
                     <ck-responsive-col-head>Description</ck-responsive-col-head>
                     <ck-responsive-col-head>Type</ck-responsive-col-head>
