@@ -49,6 +49,7 @@ public class GrantListService(
 
         List<GrantListRow> grantsOnPage = await query
             .OrderByDescending(g => g.CreationTime)
+            .ThenByDescending(g => g.Id)
             .Skip(pagination.Skip)
             .Take(pagination.PageSize)
             .Select(g => new GrantListRow(
