@@ -6,7 +6,9 @@ using IdentityServerProject;
 using IdentityServerProject.Configuration;
 using IdentityServerProject.Data;
 using IdentityServerProject.Data.Adapters;
+using IdentityServerProject.Security;
 using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Caching;
 using IdentityServerProject.Services.Diagnostics;
 using IdentityServerProject.Services.Roles;
 using IdentityServerProject.Services.SecretReveals;
@@ -16,6 +18,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -63,6 +66,17 @@ builder.Services.AddOptions<AdminConsoleOptions>()
         $"AdminConsole:DefaultPageSize must be between {AdminConsoleOptions.MinPageSize} and {AdminConsoleOptions.MaxPageSize}.")
     .ValidateOnStart();
 
+builder.Services.AddOptions<IdentityServerCachingOptions>()
+    .Bind(builder.Configuration.GetSection(IdentityServerCachingOptions.SectionName))
+    .Validate(
+        options => options.IsValid,
+        "IdentityServer:Caching expiration settings must all be greater than zero seconds.")
+    .ValidateOnStart();
+
+IdentityServerCachingOptions cachingOptions = builder.Configuration
+    .GetSection(IdentityServerCachingOptions.SectionName)
+    .Get<IdentityServerCachingOptions>() ?? new IdentityServerCachingOptions();
+
 builder.Services
     .AddIdentity<ApplicationUser, IdentityRole>(options =>
     {
@@ -73,10 +87,11 @@ builder.Services
     .AddDefaultTokenProviders();
 
 // Admin mutations rotate the Identity security stamp. Validate it on every
-// authenticated request so a revoked cookie cannot remain valid until the
-// framework's default validation interval elapses.
+// authenticated request with a single scalar lookup so revoked cookies fail
+// immediately without rebuilding claims or re-encrypting the cookie.
 builder.Services.Configure<SecurityStampValidatorOptions>(options =>
     options.ValidationInterval = TimeSpan.Zero);
+builder.Services.Replace(ServiceDescriptor.Scoped<ISecurityStampValidator, ScalarSecurityStampValidator>());
 
 builder.Services.ConfigureApplicationCookie(options =>
 {
@@ -119,6 +134,13 @@ IIdentityServerBuilder isBuilder = builder.Services
         options.Events.RaiseSuccessEvents = true;
         options.Events.RaiseFailureEvents = true;
         options.Events.RaiseInformationEvents = true;
+
+        // Stated explicitly from IdentityServer:Caching rather than inherited from Duende's
+        // SDK defaults. Admin mutations evict affected entries immediately after commit; these
+        // TTLs bound staleness for out-of-band database updates.
+        options.Caching.ClientStoreExpiration = TimeSpan.FromSeconds(cachingOptions.ClientStoreExpirationSeconds);
+        options.Caching.ResourceStoreExpiration = TimeSpan.FromSeconds(cachingOptions.ResourceStoreExpirationSeconds);
+        options.Caching.CorsExpiration = TimeSpan.FromSeconds(cachingOptions.CorsExpirationSeconds);
     })
     .AddAspNetIdentity<ApplicationUser>()
     .AddConfigurationStore(options =>
@@ -130,6 +152,7 @@ IIdentityServerBuilder isBuilder = builder.Services
                 .MigrationsAssembly(typeof(Program).Assembly.FullName)
                 .EnableRetryOnFailure());
     })
+    .AddConfigurationStoreCache()
     .AddOperationalStore(options =>
     {
         options.ConfigureDbContext = db => db.UseSqlServer(
@@ -198,6 +221,7 @@ builder.Services.AddScoped<IRoleAdministrationStore, EfRoleAdministrationStore>(
 builder.Services.AddScoped<IAdminAuditStore, EfAdminAuditStore>();
 builder.Services.AddScoped<ISecretRevealStore, EfSecretRevealStore>();
 builder.Services.AddScoped<IIdentityDiagnosticsStore, EfIdentityDiagnosticsStore>();
+builder.Services.AddSingleton<IConfigurationStoreCacheInvalidator, DuendeConfigurationStoreCacheInvalidator>();
 
 builder.Services.AddScoped<IDatabaseSchemaReadinessValidator, DatabaseSchemaReadinessValidator>();
 

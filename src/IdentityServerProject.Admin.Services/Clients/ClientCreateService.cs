@@ -5,6 +5,7 @@ using Duende.IdentityServer.EntityFramework.Mappers;
 using Duende.IdentityServer.Models;
 using Duende.IdentityServer.Validation;
 using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Caching;
 using IdentityServerProject.Services.Secrets;
 using IdentityServerProject.Services.Validation;
 using Microsoft.EntityFrameworkCore;
@@ -15,10 +16,12 @@ namespace IdentityServerProject.Services.Clients;
 public partial class ClientCreateService(
     ConfigurationDbContext configurationDbContext,
     IAuditWriter auditWriter,
-    IClientConfigurationValidator clientConfigurationValidator) : IClientCreateService
+    IClientConfigurationValidator clientConfigurationValidator,
+    IConfigurationStoreCacheInvalidator cacheInvalidator) : IClientCreateService
 {
     public const string PresetPropertyKey = "admin:preset";
     private readonly IAuditWriter _auditWriter = auditWriter;
+    private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly IClientConfigurationValidator _clientConfigurationValidator = clientConfigurationValidator;
 
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
@@ -181,6 +184,11 @@ public partial class ClientCreateService(
             _configurationDbContext.Clients.Add(clonedClient);
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
+            await _cacheInvalidator.InvalidateClientAsync(clientId!, cancellationToken);
+            if (clonedClient.AllowedCorsOrigins.Count > 0)
+                await _cacheInvalidator.InvalidateCorsOriginsAsync(
+                    clonedClient.AllowedCorsOrigins.Select(o => o.Origin), cancellationToken);
+
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
                 clientId, clientName,
@@ -285,9 +293,6 @@ public partial class ClientCreateService(
 
         // Validate scopes against the durable resource sets. Never invent fallback scopes:
         // a name absent from both stores must be rejected rather than becoming active later.
-        var validSystemScopes =
-            new HashSet<string>(await GetAvailableScopesAsync(cancellationToken), StringComparer.Ordinal);
-
         List<string> scopes = input.AllowedScopes?
             .Where(s => !string.IsNullOrWhiteSpace(s))
             .Select(s => s.Trim())
@@ -297,8 +302,9 @@ public partial class ClientCreateService(
         if (scopes.Any(scope => scope.Length > ValidationConstants.MaxScopeNameLength))
             errors.AddError("AllowedScopes",
                 $"Scopes cannot exceed {ValidationConstants.MaxScopeNameLength} characters.");
-        else
+        else if (scopes.Count > 0)
         {
+            HashSet<string> validSystemScopes = await FindExistingScopesAsync(scopes, cancellationToken);
             string? unknownScope = scopes.FirstOrDefault(scope => !validSystemScopes.Contains(scope));
             if (unknownScope is not null)
                 errors.AddError("AllowedScopes",
@@ -358,11 +364,12 @@ public partial class ClientCreateService(
 
         if (scopes.Count == 0 && input.SelectedPreset != "m2m")
         {
-            if (!validSystemScopes.Contains("openid"))
+            HashSet<string> defaultScopes = await FindExistingScopesAsync(["openid", "profile"], cancellationToken);
+            if (!defaultScopes.Contains("openid"))
                 return await DenyMissingOpenIdAsync(clientId!, clientName!, cancellationToken);
 
             scopes.Add("openid");
-            if (validSystemScopes.Contains("profile")) scopes.Add("profile");
+            if (defaultScopes.Contains("profile")) scopes.Add("profile");
         }
 
         foreach (string scope in scopes) client.AllowedScopes.Add(new ClientScope { Scope = scope });
@@ -392,6 +399,10 @@ public partial class ClientCreateService(
             _configurationDbContext.Clients.Add(client);
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
+            await _cacheInvalidator.InvalidateClientAsync(clientId!, cancellationToken);
+            if (corsOrigins.Count > 0)
+                await _cacheInvalidator.InvalidateCorsOriginsAsync(corsOrigins, cancellationToken);
+
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
                 clientId, clientName,
@@ -411,6 +422,39 @@ public partial class ClientCreateService(
             await AuditFailedAsync(clientId!, clientName!, ex, cancellationToken);
             throw;
         }
+    }
+
+    private async Task<HashSet<string>> FindExistingScopesAsync(
+        IReadOnlyList<string> lookupNames,
+        CancellationToken cancellationToken)
+    {
+        if (lookupNames.Count == 0)
+            return new HashSet<string>(StringComparer.Ordinal);
+
+        var existingScopes = new HashSet<string>(
+            await _configurationDbContext.IdentityResources
+                .AsNoTracking()
+                .Where(i => lookupNames.Contains(i.Name))
+                .Select(i => i.Name)
+                .ToListAsync(cancellationToken),
+            StringComparer.Ordinal);
+
+        List<string> remainingScopes = lookupNames
+            .Where(scope => !existingScopes.Contains(scope))
+            .ToList();
+
+        if (remainingScopes.Count > 0)
+        {
+            List<string> apiScopes = await _configurationDbContext.ApiScopes
+                .AsNoTracking()
+                .Where(a => remainingScopes.Contains(a.Name))
+                .Select(a => a.Name)
+                .ToListAsync(cancellationToken);
+
+            existingScopes.UnionWith(apiScopes);
+        }
+
+        return existingScopes;
     }
 
     private async Task<ClientCreateResult> ExecuteAuditedAsync(
@@ -458,7 +502,7 @@ public partial class ClientCreateService(
     {
         await AuditDeniedAsync(AuditReasonCode.NotFound, clientId ?? string.Empty, clientName ?? string.Empty,
             $"Source client '{sourceClientId}' was not found.", cancellationToken);
-        return ClientCreateResult.Failed("Source client not found.");
+        return ClientCreateResult.Failed("Source client not found.", AdminMutationStatus.NotFound);
     }
 
     private async Task<ClientCreateResult> DenyClientIdInUseAsync(string clientId, string clientName, CancellationToken cancellationToken)

@@ -34,6 +34,9 @@ public abstract class ClientComponentContext : BunitContext, IAsyncLifetime
         Services.AddCascadingAuthenticationState();
         Services.AddScoped<AuthenticationStateProvider>(provider =>
             new SessionAuthenticationStateProvider(provider.GetRequiredService<ISessionService>()));
+
+        // .NET 11 Virtualize with ItemComparer queries isFollowingTop when items are prepended.
+        JSInterop.Setup<bool>("Blazor._internal.Virtualize.isFollowingTop", _ => true).SetResult(false);
     }
 
     protected ClientHarness App { get; }

@@ -1,6 +1,7 @@
 using IdentityServerProject.Pages.Admin.Clients;
 using IdentityServerProject.Services.Clients;
 using IdentityServerProject.Services.SecretReveals;
+using IdentityServerProject.Services.Validation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -13,13 +14,11 @@ namespace IdentityServerProject.Admin.UnitTests.Clients;
 
 public class ClientsClonePageModelTests
 {
-    private static ClientDetailsModel SourceClient() => new()
+    private static ClientBasicsModel SourceClient() => new()
     {
         ClientId = ClientId.Create("source-client"),
         ClientName = "Source Client",
-        Description = "Source description",
-        ClientType = "Web",
-        AllowedGrantTypes = "authorization_code"
+        Description = "Source description"
     };
 
     private static CloneModel CreateModel(
@@ -49,7 +48,7 @@ public class ClientsClonePageModelTests
         var createService = new Mock<IClientCreateService>();
         var detailsService = new Mock<IClientOverviewService>();
         detailsService.Setup(s =>
-                s.GetClientDetailsAsync(ClientId.Create("source-client"), It.IsAny<CancellationToken>()))
+                s.GetClientBasicsAsync(ClientId.Create("source-client"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(SourceClient());
         CloneModel model = CreateModel(createService, detailsService);
         model.SourceClientId = "source-client";
@@ -64,18 +63,40 @@ public class ClientsClonePageModelTests
     }
 
     [Fact]
-    public async Task OnPostAsync_SourceNotFound_ReturnsNotFoundWithoutCloning()
+    public async Task OnPostAsync_SourceNotFound_ReturnsNotFoundWhenCloneReportsNotFound()
     {
         var createService = new Mock<IClientCreateService>();
+        createService.Setup(s =>
+                s.CloneClientAsync("missing", It.IsAny<ClientCreateInputModel>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ClientCreateResult.Failed("Source client not found.", AdminMutationStatus.NotFound));
         var detailsService = new Mock<IClientOverviewService>();
-        detailsService.Setup(s => s.GetClientDetailsAsync(ClientId.Create("missing"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ClientDetailsModel?)null);
         CloneModel model = CreateModel(createService, detailsService);
         model.SourceClientId = "missing";
+        model.Input = new ClientCreateInputModel { ClientId = "target-client", ClientName = "Target Client" };
 
         IActionResult result = await model.OnPostAsync(CancellationToken.None);
 
         Assert.IsType<NotFoundResult>(result);
+        detailsService.Verify(
+            s => s.GetClientBasicsAsync(It.IsAny<ClientId>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task OnPostAsync_InvalidModelState_LoadsSourceBasicsWithoutCloning()
+    {
+        var createService = new Mock<IClientCreateService>();
+        var detailsService = new Mock<IClientOverviewService>();
+        detailsService.Setup(s =>
+                s.GetClientBasicsAsync(ClientId.Create("source-client"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SourceClient());
+        CloneModel model = CreateModel(createService, detailsService);
+        model.SourceClientId = "source-client";
+        model.ModelState.AddModelError("Input.ClientId", "Client ID is required");
+
+        IActionResult result = await model.OnPostAsync(CancellationToken.None);
+
+        Assert.IsType<PageResult>(result);
+        Assert.Equal("Source Client", model.SourceClientName);
         createService.Verify(
             s => s.CloneClientAsync(It.IsAny<string>(), It.IsAny<ClientCreateInputModel>(),
                 It.IsAny<CancellationToken>()), Times.Never);
@@ -90,7 +111,7 @@ public class ClientsClonePageModelTests
             .ReturnsAsync(ClientCreateResult.Failed("ClientId", "A client with this ID already exists."));
         var detailsService = new Mock<IClientOverviewService>();
         detailsService.Setup(s =>
-                s.GetClientDetailsAsync(ClientId.Create("source-client"), It.IsAny<CancellationToken>()))
+                s.GetClientBasicsAsync(ClientId.Create("source-client"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(SourceClient());
         CloneModel model = CreateModel(createService, detailsService);
         model.SourceClientId = "source-client";
@@ -112,9 +133,6 @@ public class ClientsClonePageModelTests
                 s.CloneClientAsync("source-client", It.IsAny<ClientCreateInputModel>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ClientCreateResult.Succeeded("target-client", "plaintext-secret"));
         var detailsService = new Mock<IClientOverviewService>();
-        detailsService.Setup(s =>
-                s.GetClientDetailsAsync(ClientId.Create("source-client"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SourceClient());
         var revealService = new Mock<ISecretRevealService>();
         revealService.Setup(s =>
                 s.IssueAsync(new SecretRevealTarget(SecretRevealPurpose.ClientCreated, "target-client"),
@@ -132,5 +150,7 @@ public class ClientsClonePageModelTests
         Assert.Equal("target-client", redirect.RouteValues!["clientId"]);
         Assert.Equal("opaque-handle", ((SecretRevealHandle)model.TempData["SecretRevealHandle"]!).Value);
         Assert.DoesNotContain("plaintext-secret", model.TempData.Values.OfType<string>());
+        detailsService.Verify(
+            s => s.GetClientBasicsAsync(It.IsAny<ClientId>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

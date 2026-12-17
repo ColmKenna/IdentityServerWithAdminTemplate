@@ -133,6 +133,52 @@ public sealed class PageTests : ClientComponentContext
         Assert.Equal(["2", "1"], page.FindAll(".metric-value").Select(e => e.TextContent));
     }
 
+    [Fact]
+    public async Task Home_WithMoreThanFiveNotes_ShowsCountsAndOnlyFiveMostRecentExcludingTombstones()
+    {
+        await SignInAsync();
+        await App.AddNoteAsync("Note 1", new string('a', 200));
+        App.Time.Advance(TimeSpan.FromMinutes(1));
+        await App.AddNoteAsync("Note 2", new string('b', 200));
+        App.Time.Advance(TimeSpan.FromMinutes(1));
+        Note deleted = await App.AddNoteAsync("Deleted note", new string('c', 200));
+        App.Time.Advance(TimeSpan.FromMinutes(1));
+        await App.AddNoteAsync("Note 3", new string('d', 200));
+        await App.MarkEverythingSyncedAsync();
+
+        App.Time.Advance(TimeSpan.FromMinutes(1));
+        await App.Notes.DeleteAsync(deleted.Id);
+
+        for (int i = 4; i <= 6; i++)
+        {
+            App.Time.Advance(TimeSpan.FromMinutes(1));
+            await App.AddNoteAsync($"Note {i}", new string('e', 200));
+        }
+
+        IRenderedComponent<Home> page = Render<Home>();
+
+        page.WaitForAssertion(() => Assert.Equal(["6", "3"], page.FindAll(".metric-value").Select(e => e.TextContent)));
+        Assert.Equal(
+            ["Note 6", "Note 5", "Note 4", "Note 3", "Note 2"],
+            page.FindAll(".row-main strong").Select(e => e.TextContent));
+        Assert.DoesNotContain("Note 1", page.Markup);
+        Assert.DoesNotContain("Deleted note", page.Markup);
+    }
+
+    [Fact]
+    public async Task Home_ReloadsWhenDataChanges()
+    {
+        await SignInAsync();
+        IRenderedComponent<Home> page = Render<Home>();
+        page.WaitForAssertion(() => Assert.Contains("Nothing here yet", page.Markup));
+        Assert.Equal(["0", "0"], page.FindAll(".metric-value").Select(e => e.TextContent));
+
+        await App.AddNoteAsync("Added elsewhere");
+
+        page.WaitForAssertion(() => Assert.Contains("Added elsewhere", page.Markup));
+        Assert.Equal(["1", "1"], page.FindAll(".metric-value").Select(e => e.TextContent));
+    }
+
     // ---- Sign-in ----
 
     [Fact]

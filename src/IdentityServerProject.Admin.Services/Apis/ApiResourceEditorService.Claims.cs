@@ -42,6 +42,8 @@ public partial class ApiResourceEditorService
                 entity.UserClaims.Add(new ApiResourceClaim { Type = claimType });
                 await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
+                await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+
                 await _auditWriter.WriteAsync(new AdminAuditEvent(
                     AuditCategory.ApiResource, AuditAction.AddClaim, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
                     name, name,
@@ -88,6 +90,8 @@ public partial class ApiResourceEditorService
         {
             entity.UserClaims.Remove(claim);
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.ApiResource, AuditAction.RemoveClaim, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,

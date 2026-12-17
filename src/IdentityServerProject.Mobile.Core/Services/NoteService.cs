@@ -7,9 +7,47 @@ namespace IdentityServerProject.Mobile.Core.Services;
 
 public sealed class NoteService(LocalDatabase database, LocalDataChanges changes, TimeProvider time) : INoteService
 {
+    internal const int BodyPreviewLength = 160;
+
     public async Task<IReadOnlyList<Note>> SearchAsync(string? term, CancellationToken cancellationToken = default)
     {
         await using MobileDbContext context = await database.OpenAsync(cancellationToken);
+        IQueryable<Note> query = BuildSearchQuery(context, term);
+
+        return await query.OrderByDescending(n => n.UpdatedAt).ToListAsync(cancellationToken);
+    }
+
+    public async Task<NoteSummaryPage> SearchPageAsync(string? term, int skip, int take, CancellationToken cancellationToken = default)
+    {
+        int safeSkip = Math.Max(0, skip);
+        int safeTake = Math.Max(0, take);
+
+        await using MobileDbContext context = await database.OpenAsync(cancellationToken);
+        IQueryable<Note> query = BuildSearchQuery(context, term);
+
+        int totalCount = await query.CountAsync(cancellationToken);
+        if (safeTake == 0 || safeSkip >= totalCount)
+        {
+            return new NoteSummaryPage([], totalCount);
+        }
+
+        List<NoteSummary> items = await query
+            .OrderByDescending(n => n.UpdatedAt)
+            .Skip(safeSkip)
+            .Take(safeTake)
+            .Select(n => new NoteSummary(
+                n.Id,
+                n.Title,
+                n.Body != null ? n.Body.Substring(0, BodyPreviewLength) : null,
+                n.SyncStatus,
+                n.UpdatedAt))
+            .ToListAsync(cancellationToken);
+
+        return new NoteSummaryPage(items, totalCount);
+    }
+
+    private static IQueryable<Note> BuildSearchQuery(MobileDbContext context, string? term)
+    {
         IQueryable<Note> query = context.Notes.AsNoTracking();
 
         if (!string.IsNullOrWhiteSpace(term))
@@ -20,7 +58,25 @@ public sealed class NoteService(LocalDatabase database, LocalDataChanges changes
                 || (n.Body != null && EF.Functions.Like(n.Body, pattern, LikePattern.Escape)));
         }
 
-        return await query.OrderByDescending(n => n.UpdatedAt).ToListAsync(cancellationToken);
+        return query;
+    }
+
+    public async Task<NoteHomeSummary> GetHomeSummaryAsync(int recentCount = 5, CancellationToken cancellationToken = default)
+    {
+        await using MobileDbContext context = await database.OpenAsync(cancellationToken);
+        IQueryable<Note> notes = context.Notes.AsNoTracking();
+
+        int totalCount = await notes.CountAsync(cancellationToken);
+        int pendingCount = await notes.CountAsync(n => n.SyncStatus == SyncStatus.Pending, cancellationToken);
+        IReadOnlyList<NoteSummaryItem> recentNotes = recentCount > 0
+            ? await notes
+                .OrderByDescending(n => n.UpdatedAt)
+                .Take(recentCount)
+                .Select(n => new NoteSummaryItem(n.Id, n.Title, n.UpdatedAt, n.SyncStatus))
+                .ToListAsync(cancellationToken)
+            : [];
+
+        return new NoteHomeSummary(totalCount, pendingCount, recentNotes);
     }
 
     public async Task<Note?> GetAsync(Guid id, CancellationToken cancellationToken = default)

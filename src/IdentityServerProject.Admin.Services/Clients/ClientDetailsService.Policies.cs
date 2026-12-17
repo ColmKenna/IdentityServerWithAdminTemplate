@@ -47,12 +47,20 @@ public partial class ClientDetailsService
             : (false, null);
     }
 
-    private static (bool CanDelete, string? BlockReason) EvaluateDeleteEligibility(Client entity, DateTimeOffset utcNow)
+    private static (bool CanDelete, string? BlockReason) EvaluateDeleteEligibility(Client entity, DateTimeOffset utcNow) =>
+        EvaluateDeleteEligibility(
+            entity.Enabled,
+            entity.Properties.FirstOrDefault(p => p.Key == DisabledAtPropertyKey)?.Value,
+            utcNow);
+
+    private static (bool CanDelete, string? BlockReason) EvaluateDeleteEligibility(
+        bool enabled,
+        string? disabledAtValue,
+        DateTimeOffset utcNow)
     {
-        if (entity.Enabled)
+        if (enabled)
             return (false, "Client must be disabled before it can be deleted.");
 
-        string? disabledAtValue = entity.Properties.FirstOrDefault(p => p.Key == DisabledAtPropertyKey)?.Value;
         if (!DateTime.TryParse(disabledAtValue, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind,
                 out DateTime disabledAt))
             return (false,
@@ -72,10 +80,11 @@ public partial class ClientDetailsService
             $"Client has been disabled for {(int)Math.Floor(daysDisabled)} day(s). It can be deleted in {daysRemaining} more day(s) (90-day retention rule).");
     }
 
-    private static string DeriveClientType(Client entity)
-    {
-        string? grantType = entity.AllowedGrantTypes.Select(g => g.GrantType).FirstOrDefault();
+    private static string DeriveClientType(Client entity) =>
+        DeriveClientType(entity.AllowedGrantTypes.Select(g => g.GrantType).FirstOrDefault());
 
+    private static string DeriveClientType(string? grantType)
+    {
         return grantType switch
         {
             null => "SPA with BFF",

@@ -85,6 +85,7 @@ standard OIDC and OAuth 2.0, and are registered as clients through the Admin Con
 - **ASP.NET Core Identity Integration**: User account store with password hashing, account lockout, role management, and claim handling.
 - **Enterprise Security Defaults**:
   - **Immediate Session Invalidation**: `SecurityStampValidatorOptions.ValidationInterval = TimeSpan.Zero` ensures credentials and tokens revoked in the admin console take effect on the next request.
+  - **Configuration Store Caching with Immediate Admin Eviction**: Duende's `AddConfigurationStoreCache()` caches client, resource/scope, and CORS policy lookups in memory (explicitly configured under `IdentityServer:Caching`), while `/Admin` mutations evict affected entries immediately after commit. Operational grants and security stamps remain uncached. This targets single-instance deployments where IdentityServer and `/Admin` share one process; multi-instance deployments need either sticky routing with TTL tolerance or a distributed cache option for cross-node invalidation.
   - **Deny-by-Default Authorization**: A global fallback policy requires an authenticated user, so a page added outside the `/Admin` convention fails closed rather than being served anonymously. Anonymous routes state so explicitly.
   - **Signing Certificate Enforcement**: Outside Development the host refuses to start unless `IdentityServer:SigningCertificatePath` and its password are configured. There is no silent fallback to a developer signing key.
   - **ASP.NET Core Data Protection**: Keys persisted to EF Core (`ApplicationDbContext`), and encrypted at rest with a certificate that is likewise mandatory outside Development.
@@ -452,7 +453,12 @@ Key configuration sections in `IdentityServerProject`:
   },
   "IdentityServer": {
     "SigningCertificatePath": "path/to/signing-cert.pfx",
-    "SigningCertificatePassword": "<cert-password>"
+    "SigningCertificatePassword": "<cert-password>",
+    "Caching": {
+      "ClientStoreExpirationSeconds": 900,
+      "ResourceStoreExpirationSeconds": 900,
+      "CorsExpirationSeconds": 900
+    }
   }
 }
 ```

@@ -110,6 +110,8 @@ public partial class ClientDetailsService
             if (!outcome.Success)
                 return await DenySecretGenerationClientNotFoundAsync(clientId, targetName, cancellationToken);
 
+            await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
+
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.Client, AuditAction.GenerateSecret, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
                 clientId, targetName,
@@ -226,6 +228,8 @@ public partial class ClientDetailsService
 
             if (!outcome.Success)
                 return await DenyRevokeSecretFailedAsync(clientId, targetName, outcome, cancellationToken);
+
+            await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.Client, AuditAction.RevokeSecret, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,

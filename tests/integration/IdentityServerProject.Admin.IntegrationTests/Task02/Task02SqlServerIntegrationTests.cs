@@ -39,7 +39,8 @@ public sealed class Task02SqlServerIntegrationTests
         _factory.IdentityCommands.Reset();
         HttpResponseMessage before = await client.GetAsync("/Admin/Clients");
         Assert.Equal(HttpStatusCode.OK, before.StatusCode);
-        Assert.InRange(_factory.IdentityCommands.ReadCount, 1, 10);
+        Assert.Equal(1, _factory.IdentityCommands.ReadCount);
+        Assert.False(before.Headers.Contains("Set-Cookie"));
         Console.WriteLine(
             $"TASK-02 per-request security-stamp validation executed {_factory.IdentityCommands.ReadCount} IdentityDb read command(s).");
 

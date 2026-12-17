@@ -146,12 +146,14 @@ public partial class ClientDetailsService
 
         var outcome = AdminMutationResult.NotFoundResult();
         string targetName = clientId;
+        List<string> previousCorsOrigins = [];
         try
         {
             IExecutionStrategy strategy = _configurationDbContext.Database.CreateExecutionStrategy();
             await strategy.ExecuteAsync(async () =>
             {
                 _configurationDbContext.ChangeTracker.Clear();
+                previousCorsOrigins = [];
                 await using IDbContextTransaction transaction =
                     await _configurationDbContext.Database.BeginTransactionAsync(
                         IsolationLevel.Serializable, cancellationToken);
@@ -183,6 +185,8 @@ public partial class ClientDetailsService
                     return;
                 }
 
+                previousCorsOrigins = client.AllowedCorsOrigins.Select(o => o.Origin).ToList();
+
                 client.RequirePkce = input.RequirePkce;
                 client.RequireClientSecret = input.RequireClientSecret;
                 ReplaceCollection(client.AllowedGrantTypes, grantTypes,
@@ -210,6 +214,11 @@ public partial class ClientDetailsService
 
         if (!outcome.Succeeded)
             return await DenyAuthenticationFailedAsync(clientId, targetName, outcome, cancellationToken);
+
+        await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
+        List<string> affectedCorsOrigins = previousCorsOrigins.Concat(corsOrigins).ToList();
+        if (affectedCorsOrigins.Count > 0)
+            await _cacheInvalidator.InvalidateCorsOriginsAsync(affectedCorsOrigins, cancellationToken);
 
         await _auditWriter.WriteAsync(new AdminAuditEvent(
             AuditCategory.Client, AuditAction.UpdateAuthentication, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,

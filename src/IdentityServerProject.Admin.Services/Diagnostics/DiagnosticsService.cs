@@ -41,78 +41,127 @@ public class DiagnosticsService(
         int maxReservedClaimHolders,
         CancellationToken cancellationToken)
     {
-        var model = new DiagnosticsModel
+        Task<IdentityStoreDiagnostics> identityLaneTask =
+            CheckIdentityStoreLaneAsync(includeHolders, maxReservedClaimHolders, cancellationToken);
+        Task<StoreHealthStatus> configurationStoreTask = CheckStoreAsync(
+            "Configuration Store",
+            _configurationDbContext.Database.CanConnectAsync,
+            _logger,
+            cancellationToken);
+        Task<StoreHealthStatus> operationalStoreTask = CheckStoreAsync(
+            "Operational Store",
+            _persistedGrantDbContext.Database.CanConnectAsync,
+            _logger,
+            cancellationToken);
+        Task<KeyMaterialDiagnostics> keyMaterialLaneTask =
+            CheckKeyMaterialLaneAsync(includeValidationKeys: includeHolders, cancellationToken);
+
+        await Task.WhenAll(identityLaneTask, configurationStoreTask, operationalStoreTask, keyMaterialLaneTask);
+
+        IdentityStoreDiagnostics identity = await identityLaneTask;
+        StoreHealthStatus configurationHealth = await configurationStoreTask;
+        StoreHealthStatus operationalHealth = await operationalStoreTask;
+        KeyMaterialDiagnostics keyMaterial = await keyMaterialLaneTask;
+
+        return new DiagnosticsModel
         {
             StoreHealth =
             {
-                await CheckStoreAsync("Identity Store", _identityStore.CanConnectAsync, _logger, cancellationToken),
-                await CheckStoreAsync("Configuration Store", _configurationDbContext.Database.CanConnectAsync, _logger,
-                    cancellationToken),
-                await CheckStoreAsync("Operational Store", _persistedGrantDbContext.Database.CanConnectAsync, _logger,
-                    cancellationToken)
-            }
+                identity.Health,
+                configurationHealth,
+                operationalHealth
+            },
+            SigningKeyId = keyMaterial.SigningKeyId,
+            SigningAlgorithm = keyMaterial.SigningAlgorithm,
+            ActiveValidationKeys = keyMaterial.ActiveValidationKeys,
+            ReservedClaimHolders = identity.ReservedClaimHolders,
+            TotalReservedClaimHolders = identity.TotalReservedClaimHolders
         };
+    }
+
+    private async Task<IdentityStoreDiagnostics> CheckIdentityStoreLaneAsync(
+        bool includeHolders,
+        int maxReservedClaimHolders,
+        CancellationToken cancellationToken)
+    {
+        // Keep connectivity and reserved-claim queries strictly sequential because
+        // EfIdentityDiagnosticsStore shares one scoped ApplicationDbContext instance.
+        StoreHealthStatus health = await CheckStoreAsync(
+            "Identity Store",
+            _identityStore.CanConnectAsync,
+            _logger,
+            cancellationToken);
 
         try
         {
-            SigningCredentials? signingCredential =
-                await _keyMaterialService.GetSigningCredentialsAsync(null, cancellationToken);
-            model.SigningKeyId = signingCredential?.Key.KeyId;
-            model.SigningAlgorithm = signingCredential?.Algorithm;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to load signing credentials from key material service.");
-            model.SigningKeyId = "(error)";
-            model.SigningAlgorithm = "(error)";
-        }
+            if (!includeHolders)
+                return new IdentityStoreDiagnostics(health, [], await CountReservedClaimHoldersAsync(cancellationToken));
 
-        if (includeHolders)
-        {
-            try
-            {
-                IReadOnlyCollection<SecurityKeyInfo> validationKeys =
-                    await _keyMaterialService.GetValidationKeysAsync(cancellationToken);
-                model.ActiveValidationKeys = validationKeys
-                    .Select(k => new SigningKeySummary
-                    {
-                        KeyId = k.Key.KeyId ?? "(unknown)",
-                        Algorithm = k.SigningAlgorithm,
-                        IsX509Certificate = k.Key is X509SecurityKey
-                    })
-                    .ToList();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to load validation keys from key material service.");
-                model.ActiveValidationKeys = [];
-            }
-        }
-
-        try
-        {
-            if (includeHolders)
-            {
-                ClaimHoldersPage page =
-                    await FindReservedClaimHoldersAsync(maxReservedClaimHolders, cancellationToken);
-                model.ReservedClaimHolders = page.Holders.ToList();
-                model.TotalReservedClaimHolders = page.TotalCount;
-            }
-            else
-            {
-                model.TotalReservedClaimHolders = await CountReservedClaimHoldersAsync(cancellationToken);
-                model.ReservedClaimHolders = [];
-            }
+            ClaimHoldersPage page = await FindReservedClaimHoldersAsync(maxReservedClaimHolders, cancellationToken);
+            return new IdentityStoreDiagnostics(health, page.Holders.ToList(), page.TotalCount);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to query reserved claim holders.");
-            model.ReservedClaimHolders = [];
-            model.TotalReservedClaimHolders = 0;
+            return new IdentityStoreDiagnostics(health, [], 0);
+        }
+    }
+
+    private async Task<KeyMaterialDiagnostics> CheckKeyMaterialLaneAsync(
+        bool includeValidationKeys,
+        CancellationToken cancellationToken)
+    {
+        string? signingKeyId;
+        string? signingAlgorithm;
+        try
+        {
+            SigningCredentials? signingCredential =
+                await _keyMaterialService.GetSigningCredentialsAsync(null, cancellationToken);
+            signingKeyId = signingCredential?.Key.KeyId;
+            signingAlgorithm = signingCredential?.Algorithm;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to load signing credentials from key material service.");
+            signingKeyId = "(error)";
+            signingAlgorithm = "(error)";
         }
 
-        return model;
+        if (!includeValidationKeys)
+            return new KeyMaterialDiagnostics(signingKeyId, signingAlgorithm, []);
+
+        List<SigningKeySummary> activeValidationKeys;
+        try
+        {
+            IReadOnlyCollection<SecurityKeyInfo> validationKeys =
+                await _keyMaterialService.GetValidationKeysAsync(cancellationToken);
+            activeValidationKeys = validationKeys
+                .Select(k => new SigningKeySummary
+                {
+                    KeyId = k.Key.KeyId ?? "(unknown)",
+                    Algorithm = k.SigningAlgorithm,
+                    IsX509Certificate = k.Key is X509SecurityKey
+                })
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to load validation keys from key material service.");
+            activeValidationKeys = [];
+        }
+
+        return new KeyMaterialDiagnostics(signingKeyId, signingAlgorithm, activeValidationKeys);
     }
+
+    private readonly record struct IdentityStoreDiagnostics(
+        StoreHealthStatus Health,
+        List<ReservedClaimHolder> ReservedClaimHolders,
+        int TotalReservedClaimHolders);
+
+    private readonly record struct KeyMaterialDiagnostics(
+        string? SigningKeyId,
+        string? SigningAlgorithm,
+        List<SigningKeySummary> ActiveValidationKeys);
 
     /// <summary>
     ///     Reports user claims whose type the admin claim editor refuses to create — claims written

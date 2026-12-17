@@ -1,4 +1,9 @@
+using System.Data.Common;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using IdentityServerProject.Mobile.Core.Data;
 using IdentityServerProject.Mobile.Core.Domain;
 using IdentityServerProject.Mobile.Core.Sync;
@@ -332,5 +337,229 @@ public sealed class SyncEngineTests : IAsyncLifetime
 
         Assert.Equal(SyncStatus.Pending, (await app.RawAsync<Note>(note.Id))!.SyncStatus);
         Assert.Empty(app.Api.Pulls);
+    }
+
+    // ---- Batch prefetching ----
+
+    [Fact]
+    public async Task Push_FullBatchWithConflicts_PrefetchesLocalEntitiesInConstantQueries()
+    {
+        SelectCounterInterceptor interceptor = new();
+        await using ClientHarness instrumented = CreateInstrumentedHarness(interceptor);
+
+        // 10 tombstones (synced then deleted) + 90 pending notes = 100 pending records in one full batch.
+        List<Note> tombstones = [];
+        for (int i = 0; i < 10; i++)
+        {
+            instrumented.Time.Advance(TimeSpan.FromMilliseconds(1));
+            tombstones.Add(await instrumented.AddNoteAsync($"Tombstone {i}"));
+        }
+        await instrumented.MarkEverythingSyncedAsync("s1");
+        foreach (Note tombstone in tombstones)
+        {
+            instrumented.Time.Advance(TimeSpan.FromMilliseconds(1));
+            await instrumented.Notes.DeleteAsync(tombstone.Id);
+        }
+
+        List<Note> notes = [];
+        for (int i = 0; i < SyncEngine.PushBatchSize - tombstones.Count; i++)
+        {
+            instrumented.Time.Advance(TimeSpan.FromMilliseconds(1));
+            notes.Add(await instrumented.AddNoteAsync($"Note {i}"));
+        }
+
+        HashSet<Guid> tombstoneIds = tombstones.Select(t => t.Id).ToHashSet();
+        Guid inFlightConflictId = notes[0].Id;
+        HashSet<Guid> uneditedConflictIds = notes.Skip(1).Take(39).Select(n => n.Id).ToHashSet();
+        HashSet<Guid> rejectedIds = notes.Skip(40).Take(10).Select(n => n.Id).ToHashSet();
+
+        int pushCall = 0;
+        int batch1NotesSelects = 0;
+        int batch1PrefetchSelects = 0;
+        instrumented.Api.OnPush = request =>
+        {
+            pushCall++;
+            if (pushCall == 1)
+            {
+                // Simulate an in-flight edit on one conflicted record while the push request is in flight.
+                instrumented.Time.Advance(TimeSpan.FromSeconds(10));
+                Note edited = instrumented.Notes.GetAsync(inFlightConflictId).GetAwaiter().GetResult()!;
+                edited.Title = "Edited in flight";
+                instrumented.Notes.SaveAsync(edited).GetAwaiter().GetResult();
+
+                List<PushResult> results = request.Changes.Select(c =>
+                {
+                    if (c.Id == inFlightConflictId || uneditedConflictIds.Contains(c.Id))
+                        return new PushResult(c.Kind, c.Id, PushOutcome.Conflict, null, ServerNote(c.Id, $"Server {c.Id}", "s9"), null);
+                    if (rejectedIds.Contains(c.Id))
+                        return new PushResult(c.Kind, c.Id, PushOutcome.Rejected, null, null, "Rejected");
+                    return new PushResult(c.Kind, c.Id, PushOutcome.Accepted, "s2", null, null);
+                }).ToList();
+
+                // Reset right before PushAsync opens its context and applies the 100 results.
+                interceptor.Reset();
+                return new PushResponse(results);
+            }
+
+            // Batch 2 receives only the rebased in-flight edit. Record batch 1's query counts and stop pushing.
+            batch1NotesSelects = interceptor.NotesSelects;
+            batch1PrefetchSelects = interceptor.PrefetchNotesSelects;
+            return new PushResponse([]);
+        };
+
+        SyncRunResult result = await instrumented.Engine.RunAsync(CancellationToken.None);
+
+        Assert.Equal(50, result.Accepted);
+        Assert.Equal(39, result.Conflicts);
+        Assert.Equal(10, result.Rejected);
+
+        // Batch 1 (100 results: 50 accepted incl. 10 tombstones, 39 unedited conflicts, 1 in-flight conflict, 10 rejected):
+        // exactly 1 batch-prefetch SELECT on Notes (plus 1 snapshot SELECT for batch 2).
+        Assert.Equal(1, batch1PrefetchSelects);
+        Assert.Equal(2, batch1NotesSelects);
+
+        foreach (Guid id in tombstoneIds) Assert.Null(await instrumented.RawAsync<Note>(id));
+        foreach (Guid id in uneditedConflictIds)
+        {
+            Note stored = (await instrumented.RawAsync<Note>(id))!;
+            Assert.Equal($"Server {id}", stored.Title);
+            Assert.Equal("s9", stored.ServerVersion);
+            Assert.Equal(SyncStatus.Synced, stored.SyncStatus);
+        }
+        foreach (Guid id in rejectedIds)
+        {
+            Note stored = (await instrumented.RawAsync<Note>(id))!;
+            Assert.Equal("Rejected", stored.SyncError);
+            Assert.Equal(SyncStatus.Pending, stored.SyncStatus);
+        }
+
+        Note inFlight = (await instrumented.RawAsync<Note>(inFlightConflictId))!;
+        Assert.Equal("Edited in flight", inFlight.Title);
+        Assert.Equal("s9", inFlight.ServerVersion);
+        Assert.Equal(SyncStatus.Pending, inFlight.SyncStatus);
+    }
+
+    [Fact]
+    public async Task Pull_FullPage_PrefetchesLocalEntitiesInConstantQueries()
+    {
+        SelectCounterInterceptor interceptor = new();
+        await using ClientHarness instrumented = CreateInstrumentedHarness(interceptor);
+
+        List<SyncRecord> page = new(SyncEngine.PullPageSize);
+
+        // 50 synced notes updated by server + 50 synced notes deleted by server
+        List<Guid> updatedIds = [];
+        List<Guid> deletedIds = [];
+        for (int i = 0; i < 50; i++)
+        {
+            Note note = await instrumented.AddNoteAsync($"Old {i}");
+            updatedIds.Add(note.Id);
+            page.Add(ServerNote(note.Id, $"Updated {i}", "s10"));
+        }
+        for (int i = 0; i < 50; i++)
+        {
+            Note note = await instrumented.AddNoteAsync($"ToDelete {i}");
+            deletedIds.Add(note.Id);
+            page.Add(ServerNote(note.Id, $"Deleted {i}", "s10", deleted: true));
+        }
+        await instrumented.MarkEverythingSyncedAsync("s1");
+
+        // 10 pending local notes that must not be overwritten by pull
+        List<Guid> pendingIds = [];
+        for (int i = 0; i < 10; i++)
+        {
+            Note note = await instrumented.AddNoteAsync($"LocalPending {i}");
+            pendingIds.Add(note.Id);
+            page.Add(ServerNote(note.Id, $"ServerOverwrite {i}", "s10"));
+        }
+
+        // 90 brand-new notes from server
+        List<Guid> insertedIds = [];
+        for (int i = 0; i < 90; i++)
+        {
+            Guid id = Guid.NewGuid();
+            insertedIds.Add(id);
+            page.Add(ServerNote(id, $"New {i}", "s10"));
+        }
+
+        // Keep pending notes pending during push so pull exercises the pending-skip branch.
+        instrumented.Api.OnPush = _ => new PushResponse([]);
+        instrumented.Api.OnPull = (_, _) =>
+        {
+            interceptor.Reset();
+            return new PullResponse(page, "cursor-200", false);
+        };
+
+        SyncRunResult result = await instrumented.Engine.RunAsync(CancellationToken.None);
+
+        Assert.Equal(190, result.Pulled);
+        Assert.Equal(1, interceptor.NotesSelects);
+        Assert.Equal("cursor-200", await instrumented.Database.GetMetadataAsync(LocalDatabase.PullCursorKey));
+
+        Assert.Equal("Updated 0", (await instrumented.RawAsync<Note>(updatedIds[0]))!.Title);
+        Assert.Null(await instrumented.RawAsync<Note>(deletedIds[0]));
+        Assert.Equal("LocalPending 0", (await instrumented.RawAsync<Note>(pendingIds[0]))!.Title);
+        Assert.Equal("New 0", (await instrumented.RawAsync<Note>(insertedIds[0]))!.Title);
+    }
+
+    [Fact]
+    public async Task Pull_AnUnknownRecordKind_IsSkipped_AndTheCursorStillAdvances()
+    {
+        Guid goodId = Guid.NewGuid();
+        SyncRecord unknownUpsert = ServerNote(Guid.NewGuid(), "Unknown") with { Kind = (SyncEntityKind)999 };
+        SyncRecord unknownDelete = ServerNote(Guid.NewGuid(), "UnknownDelete", deleted: true) with { Kind = (SyncEntityKind)999 };
+
+        app.Api.OnPull = (_, _) => new PullResponse([unknownUpsert, unknownDelete, ServerNote(goodId, "Valid")], "cursor-ok", false);
+
+        SyncRunResult result = await app.Engine.RunAsync(CancellationToken.None);
+
+        Assert.Equal(1, result.Pulled);
+        Assert.Equal("Valid", (await app.RawAsync<Note>(goodId))!.Title);
+        Assert.Equal("cursor-ok", await app.Database.GetMetadataAsync(LocalDatabase.PullCursorKey));
+    }
+
+    private static ClientHarness CreateInstrumentedHarness(SelectCounterInterceptor interceptor) =>
+        new(configureServices: services =>
+            services.AddDbContextFactory<MobileDbContext>((provider, db) =>
+                db.UseSqlite($"Data Source={provider.GetRequiredService<IOptions<MobileClientOptions>>().Value.DatabasePath}")
+                  .AddInterceptors(interceptor)));
+
+    private sealed class SelectCounterInterceptor : DbCommandInterceptor
+    {
+        public int NotesSelects;
+        public int PrefetchNotesSelects;
+
+        public void Reset()
+        {
+            NotesSelects = 0;
+            PrefetchNotesSelects = 0;
+        }
+
+        private void Record(DbCommand command)
+        {
+            string sql = command.CommandText.TrimStart();
+            if (sql.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) &&
+                sql.Contains("\"Notes\"", StringComparison.OrdinalIgnoreCase))
+            {
+                Interlocked.Increment(ref NotesSelects);
+                if (!sql.Contains("ORDER BY", StringComparison.OrdinalIgnoreCase))
+                    Interlocked.Increment(ref PrefetchNotesSelects);
+            }
+        }
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        {
+            Record(command);
+            return base.ReaderExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Record(command);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 }

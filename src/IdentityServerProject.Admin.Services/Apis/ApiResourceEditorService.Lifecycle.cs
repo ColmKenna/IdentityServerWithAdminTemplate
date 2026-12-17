@@ -31,6 +31,8 @@ public partial class ApiResourceEditorService
             entity.Enabled = enabled;
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.ApiResource, AuditAction.SetEnabled, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
                 name, name,
@@ -65,6 +67,8 @@ public partial class ApiResourceEditorService
         {
             _configurationDbContext.ApiResources.Remove(entity);
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.ApiResource, AuditAction.Delete, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,

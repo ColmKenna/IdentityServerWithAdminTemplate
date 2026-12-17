@@ -2,6 +2,7 @@ using System.Data;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Caching;
 using IdentityServerProject.Services.Scopes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -11,9 +12,11 @@ namespace IdentityServerProject.Services.IdentityResources;
 public class IdentityResourceListService(
     ConfigurationDbContext configurationDbContext,
     IScopeUsageService scopeUsageService,
-    IAuditWriter auditWriter) : IIdentityResourceListService
+    IAuditWriter auditWriter,
+    IConfigurationStoreCacheInvalidator cacheInvalidator) : IIdentityResourceListService
 {
     private readonly IAuditWriter _auditWriter = auditWriter;
+    private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
     private readonly IScopeUsageService _scopeUsageService = scopeUsageService;
 
@@ -134,6 +137,8 @@ public class IdentityResourceListService(
                     name, targetName, Details: deniedDetails), cancellationToken);
                 return outcome;
             }
+
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.IdentityResource, AuditAction.Delete, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,

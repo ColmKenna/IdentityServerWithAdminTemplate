@@ -1,9 +1,14 @@
+using System.Net;
+using AngleSharp;
+using AngleSharp.Dom;
+using AngleSharp.Html.Dom;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Mappers;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Services.Clients;
 using IdentityServerProject.Services.Validation;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Client = Duende.IdentityServer.Models.Client;
@@ -354,7 +359,7 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task CloneClientAsync_MissingSource_ReturnsTheCurrentValidationFailureResult()
+    public async Task CloneClientAsync_MissingSource_ReturnsNotFoundResult()
     {
         string targetClientId = $"clone-missing-target-{Guid.NewGuid():N}";
 
@@ -368,9 +373,90 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
             });
 
             Assert.False(result.Success);
-            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.Equal(AdminMutationStatus.NotFound, result.Status);
             Assert.Equal("Source client not found.", result.ErrorMessage);
         });
+    }
+
+    [Fact]
+    public async Task ClonePage_ValidPost_ExecutesEightReadCommandsWithoutPrefetch()
+    {
+        await SeedIdentityScopesAsync();
+        string tag = Guid.NewGuid().ToString("N");
+        string sourceClientId = $"clone-page-source-{tag}";
+        string clonedClientId = $"clone-page-target-{tag}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
+            db.Clients.Add(new Client
+            {
+                ClientId = sourceClientId,
+                ClientName = "Clone Page Source",
+                Description = "Clone page description",
+                RequirePkce = true,
+                RequireClientSecret = false,
+                AllowedGrantTypes = new List<string> { "authorization_code" },
+                RedirectUris = new List<string> { "https://clonepage.example/signin" },
+                PostLogoutRedirectUris = new List<string> { "https://clonepage.example/signout" },
+                AllowedCorsOrigins = new List<string> { "https://clonepage.example" },
+                AllowedScopes = new List<string> { "openid", "profile" },
+                Properties = new Dictionary<string, string> { ["clone-prop"] = "clone-value" }
+            }.ToEntity());
+            await db.SaveChangesAsync();
+        });
+
+        using HttpClient httpClient = _factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        _factory.ConfigurationCommands.Reset();
+        HttpResponseMessage getResponse = await httpClient.GetAsync($"/Admin/Clients/Clone/{sourceClientId}");
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        Assert.Equal(1, _factory.ConfigurationCommands.ReadCount);
+
+        string html = await getResponse.Content.ReadAsStringAsync();
+        IBrowsingContext browsingContext = BrowsingContext.New(AngleSharp.Configuration.Default);
+        IDocument document = await browsingContext.OpenAsync(req => req.Content(html));
+        var tokenInput = document.QuerySelector("input[name='__RequestVerificationToken']") as IHtmlInputElement;
+        Assert.NotNull(tokenInput);
+        string? antiforgeryCookie = getResponse.Headers.GetValues("Set-Cookie")
+            .FirstOrDefault(c => c.StartsWith(".AspNetCore.Antiforgery", StringComparison.Ordinal));
+        Assert.NotNull(antiforgeryCookie);
+
+        var formValues = new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = tokenInput!.Value,
+            ["Input.ClientId"] = clonedClientId,
+            ["Input.ClientName"] = "Cloned Via Page",
+            ["Input.Description"] = "Cloned description"
+        };
+
+        var postRequest = new HttpRequestMessage(HttpMethod.Post, $"/Admin/Clients/Clone/{sourceClientId}")
+        {
+            Content = new FormUrlEncodedContent(formValues)
+        };
+        postRequest.Headers.Add("Cookie", antiforgeryCookie!);
+
+        _factory.ConfigurationCommands.Reset();
+        HttpResponseMessage postResponse = await httpClient.SendAsync(postRequest);
+        Assert.Equal(HttpStatusCode.Redirect, postResponse.StatusCode);
+        Assert.Equal(8, _factory.ConfigurationCommands.ReadCount);
+
+        var missingPostRequest = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Clone/missing-source-page")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["__RequestVerificationToken"] = tokenInput.Value,
+                ["Input.ClientId"] = $"clone-missing-page-{tag}",
+                ["Input.ClientName"] = "Missing Source Clone"
+            })
+        };
+        missingPostRequest.Headers.Add("Cookie", antiforgeryCookie);
+
+        HttpResponseMessage missingResponse = await httpClient.SendAsync(missingPostRequest);
+        Assert.Equal(HttpStatusCode.NotFound, missingResponse.StatusCode);
     }
 
     [Fact]
@@ -409,6 +495,185 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
             Duende.IdentityServer.EntityFramework.Entities.Client target =
                 await db.Clients.AsNoTracking().SingleAsync(client => client.ClientId == targetClientId);
             Assert.Equal("Existing target", target.ClientName);
+        });
+    }
+
+    [Fact]
+    public async Task CreateClientAsync_UsesTargetedSqlWhereInPredicates_ForIdentityAndApiScopes()
+    {
+        await SeedIdentityScopesAsync();
+        string tag = Guid.NewGuid().ToString("N");
+        string apiScope1 = $"{tag}.api.read";
+        string apiScope2 = $"{tag}.api.write";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
+            db.ApiScopes.Add(new Duende.IdentityServer.Models.ApiScope(apiScope1, "Read").ToEntity());
+            db.ApiScopes.Add(new Duende.IdentityServer.Models.ApiScope(apiScope2, "Write").ToEntity());
+            await db.SaveChangesAsync();
+        });
+
+        _factory.ConfigurationCommands.Reset();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientCreateService service = sp.GetRequiredService<IClientCreateService>();
+            ClientCreateResult result = await service.CreateClientAsync(new ClientCreateInputModel
+            {
+                ClientId = $"targeted-create-{tag}",
+                ClientName = "Targeted Create Client",
+                SelectedPreset = "web",
+                RequirePkce = true,
+                RequireClientSecret = false,
+                GrantTypes = new List<string> { "authorization_code" },
+                RedirectUris = new List<string> { "https://localhost:5001/signin-oidc" },
+                AllowedScopes = new List<string> { "openid", apiScope1, apiScope2 }
+            });
+
+            Assert.True(result.Success, result.ErrorMessage);
+        });
+
+        string[] identityQueries = _factory.ConfigurationCommands.Commands
+            .Where(cmd => cmd.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
+                          && cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        string[] apiScopeQueries = _factory.ConfigurationCommands.Commands
+            .Where(cmd => cmd.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
+                          && cmd.Contains("ApiScopes", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        Assert.Single(identityQueries);
+        Assert.Contains("WHERE", identityQueries[0], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("IN (", identityQueries[0], StringComparison.OrdinalIgnoreCase);
+
+        Assert.Single(apiScopeQueries);
+        Assert.Contains("WHERE", apiScopeQueries[0], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("IN (", apiScopeQueries[0], StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CreateClientAsync_M2MWithEmptyScopes_SkipsAllScopeQueries()
+    {
+        await SeedIdentityScopesAsync();
+        string clientId = $"m2m-empty-scopes-{Guid.NewGuid():N}";
+
+        _factory.ConfigurationCommands.Reset();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientCreateService service = sp.GetRequiredService<IClientCreateService>();
+            ClientCreateResult result = await service.CreateClientAsync(new ClientCreateInputModel
+            {
+                ClientId = clientId,
+                ClientName = "M2M Empty Scopes",
+                SelectedPreset = "m2m",
+                RequirePkce = false,
+                RequireClientSecret = true,
+                GrantTypes = new List<string> { "client_credentials" },
+                AllowedScopes = new List<string>()
+            });
+
+            Assert.True(result.Success, result.ErrorMessage);
+        });
+
+        Assert.DoesNotContain(
+            _factory.ConfigurationCommands.Commands,
+            cmd => cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(
+            _factory.ConfigurationCommands.Commands,
+            cmd => cmd.Contains("ApiScopes", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task CreateClientAsync_OverlongScope_SkipsAllScopeQueries()
+    {
+        await SeedIdentityScopesAsync();
+        string clientId = $"overlong-scope-{Guid.NewGuid():N}";
+
+        _factory.ConfigurationCommands.Reset();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientCreateService service = sp.GetRequiredService<IClientCreateService>();
+            ClientCreateResult result = await service.CreateClientAsync(new ClientCreateInputModel
+            {
+                ClientId = clientId,
+                ClientName = "Overlong Scope Client",
+                SelectedPreset = "web",
+                RequirePkce = true,
+                RequireClientSecret = false,
+                GrantTypes = new List<string> { "authorization_code" },
+                RedirectUris = new List<string> { "https://localhost:5001/signin-oidc" },
+                AllowedScopes = new List<string> { new('s', ValidationConstants.MaxScopeNameLength + 1) }
+            });
+
+            Assert.False(result.Success);
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.True(result.Errors.ContainsKey("AllowedScopes"));
+        });
+
+        Assert.DoesNotContain(
+            _factory.ConfigurationCommands.Commands,
+            cmd => cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(
+            _factory.ConfigurationCommands.Commands,
+            cmd => cmd.Contains("ApiScopes", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task CreateClientAsync_ScopeLookupIsOrdinalCaseSensitive_AndAggregatesValidationErrors()
+    {
+        await SeedIdentityScopesAsync();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientCreateService service = sp.GetRequiredService<IClientCreateService>();
+            ClientCreateResult result = await service.CreateClientAsync(new ClientCreateInputModel
+            {
+                ClientId = string.Empty,
+                ClientName = "Case Sensitive Create Client",
+                SelectedPreset = "web",
+                RequirePkce = true,
+                RequireClientSecret = false,
+                GrantTypes = new List<string> { "authorization_code" },
+                RedirectUris = new List<string> { "https://localhost:5001/signin-oidc" },
+                AllowedScopes = new List<string> { "OPENID" }
+            });
+
+            Assert.False(result.Success);
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.True(result.Errors.ContainsKey("ClientId"));
+            Assert.True(result.Errors.TryGetValue("AllowedScopes", out string[]? scopeErrors));
+            Assert.Contains("Scope 'OPENID' is not a valid API scope or identity resource.", scopeErrors!);
+        });
+    }
+
+    [Fact]
+    public async Task CreateClientAsync_NonM2MWithEmptyScopesAndMissingOpenId_ReturnsExactError()
+    {
+        using var isolatedFactory = new AdminWebFactory();
+        string clientId = $"missing-openid-create-{Guid.NewGuid():N}";
+
+        await isolatedFactory.RunInScopeAsync(async sp =>
+        {
+            IClientCreateService service = sp.GetRequiredService<IClientCreateService>();
+            ClientCreateResult result = await service.CreateClientAsync(new ClientCreateInputModel
+            {
+                ClientId = clientId,
+                ClientName = "Missing OpenId Create Client",
+                SelectedPreset = "web",
+                RequirePkce = true,
+                RequireClientSecret = false,
+                GrantTypes = new List<string> { "authorization_code" },
+                RedirectUris = new List<string> { "https://localhost:5001/signin-oidc" },
+                AllowedScopes = new List<string>()
+            });
+
+            Assert.False(result.Success);
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.True(result.Errors.TryGetValue("AllowedScopes", out string[]? scopeErrors));
+            Assert.Contains("The required 'openid' identity resource is not configured.", scopeErrors!);
         });
     }
 }

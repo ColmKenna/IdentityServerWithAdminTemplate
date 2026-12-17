@@ -30,11 +30,13 @@ public partial class ClientDetailsService
 
         bool isInteractive = IsInteractiveClient(client);
 
-        List<string> identityScopes = await _configurationDbContext.IdentityResources
-            .AsNoTracking()
-            .Select(i => i.Name)
-            .OrderBy(n => n)
-            .ToListAsync(cancellationToken);
+        List<string> identityScopes = isInteractive
+            ? await _configurationDbContext.IdentityResources
+                .AsNoTracking()
+                .Select(i => i.Name)
+                .OrderBy(n => n)
+                .ToListAsync(cancellationToken)
+            : [];
 
         List<string> apiScopes = await _configurationDbContext.ApiScopes
             .AsNoTracking()
@@ -48,7 +50,7 @@ public partial class ClientDetailsService
             ClientName = string.IsNullOrWhiteSpace(client.ClientName) ? client.ClientId : client.ClientName,
             IsInteractive = isInteractive,
             AllowedScopes = client.AllowedScopes.OrderBy(s => s.Id).Select(s => s.Scope).ToList(),
-            AvailableIdentityScopes = isInteractive ? identityScopes : [],
+            AvailableIdentityScopes = identityScopes,
             AvailableApiScopes = apiScopes
         };
     }
@@ -93,14 +95,36 @@ public partial class ClientDetailsService
                 }
 
                 targetName = client.ClientName ?? clientId;
-                var identityScopeSet = new HashSet<string>(
-                    await _configurationDbContext.IdentityResources.AsNoTracking()
-                        .Select(resource => resource.Name).ToListAsync(cancellationToken),
-                    StringComparer.Ordinal);
-                var apiScopeSet = new HashSet<string>(
-                    await _configurationDbContext.ApiScopes.AsNoTracking()
-                        .Select(scope => scope.Name).ToListAsync(cancellationToken),
-                    StringComparer.Ordinal);
+                bool isInteractive = IsInteractiveClient(client);
+                List<string> identityLookupNames = isInteractive
+                    ? requestedScopes.Union(new[] { "openid" }, StringComparer.Ordinal).ToList()
+                    : requestedScopes.Distinct(StringComparer.Ordinal).ToList();
+
+                HashSet<string> identityScopeSet = identityLookupNames.Count == 0
+                    ? new HashSet<string>(StringComparer.Ordinal)
+                    : new HashSet<string>(
+                        await _configurationDbContext.IdentityResources
+                            .AsNoTracking()
+                            .Where(resource => identityLookupNames.Contains(resource.Name))
+                            .Select(resource => resource.Name)
+                            .ToListAsync(cancellationToken),
+                        StringComparer.Ordinal);
+
+                List<string> apiLookupNames = requestedScopes
+                    .Where(scope => !identityScopeSet.Contains(scope))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+
+                HashSet<string> apiScopeSet = apiLookupNames.Count == 0
+                    ? new HashSet<string>(StringComparer.Ordinal)
+                    : new HashSet<string>(
+                        await _configurationDbContext.ApiScopes
+                            .AsNoTracking()
+                            .Where(scope => apiLookupNames.Contains(scope.Name))
+                            .Select(scope => scope.Name)
+                            .ToListAsync(cancellationToken),
+                        StringComparer.Ordinal);
+
                 var unknownScopes = requestedScopes
                     .Where(scope => !identityScopeSet.Contains(scope) && !apiScopeSet.Contains(scope))
                     .ToList();
@@ -113,7 +137,6 @@ public partial class ClientDetailsService
                     return;
                 }
 
-                bool isInteractive = IsInteractiveClient(client);
                 List<string> finalScopes = isInteractive
                     ? requestedScopes.Union(new[] { "openid" }, StringComparer.Ordinal).ToList()
                     : requestedScopes.Where(scope => !identityScopeSet.Contains(scope)).ToList();
@@ -150,6 +173,8 @@ public partial class ClientDetailsService
 
         if (!outcome.Succeeded)
             return await DenyPermissionsFailedAsync(clientId, targetName, outcome, cancellationToken);
+
+        await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
 
         await _auditWriter.WriteAsync(new AdminAuditEvent(
             AuditCategory.Client, AuditAction.UpdatePermissions, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,

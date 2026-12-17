@@ -295,4 +295,121 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
             Assert.DoesNotContain(entityAfterReEnable.Properties, p => p.Key == "admin:disabledAt");
         });
     }
+
+    [Fact]
+    public async Task GetClientDetailsAsync_ProjectsCountsAndDisabledAtInThreeReadCommands()
+    {
+        string clientId = "projected-details-" + Guid.NewGuid().ToString("N");
+        Client model = MakeClient(clientId, "Projected Details Client", enabled: false);
+        model.AllowedCorsOrigins = new List<string> { "https://localhost:5001" };
+        model.Properties = new Dictionary<string, string>
+        {
+            [ClientDetailsService.DisabledAtPropertyKey] = DateTime.UtcNow.AddDays(-91).ToString("O"),
+            ["custom:unrelated"] = "should-not-transfer"
+        };
+        await SeedAsync(model);
+
+        _factory.ConfigurationCommands.Reset();
+
+        ClientDetailsModel? details = null;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientOverviewService service = sp.GetRequiredService<IClientOverviewService>();
+            details = await service.GetClientDetailsAsync(ClientId.Create(clientId));
+        });
+
+        Assert.NotNull(details);
+        Assert.Equal(clientId, details!.ClientId);
+        Assert.Equal("Projected Details Client", details.ClientName);
+        Assert.Equal("SPA with BFF", details.ClientType);
+        Assert.Equal("authorization_code", details.AllowedGrantTypes);
+        Assert.Equal(2, details.RedirectUrisCount);
+        Assert.Equal(1, details.CorsOriginsCount);
+        Assert.Equal(1, details.SecretsCount);
+        Assert.Equal(3, details.AllowedScopesCount);
+        Assert.Equal(new[] { "openid", "profile", "coop.market.api" }, details.AllowedScopes);
+        Assert.True(details.CanDelete);
+        Assert.Null(details.DeleteBlockReason);
+
+        Assert.Equal(3, _factory.ConfigurationCommands.ReadCount);
+
+        string[] selectCommands = _factory.ConfigurationCommands.Commands
+            .Where(c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        Assert.Equal(3, selectCommands.Length);
+
+        string rootSql = selectCommands[0];
+        Assert.Contains("COUNT(*)", rootSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ClientRedirectUris", rootSql, StringComparison.Ordinal);
+        Assert.Contains("ClientCorsOrigins", rootSql, StringComparison.Ordinal);
+        Assert.Contains("ClientSecrets", rootSql, StringComparison.Ordinal);
+        Assert.Contains("ClientProperties", rootSql, StringComparison.Ordinal);
+        Assert.Contains("admin:disabledAt", rootSql, StringComparison.Ordinal);
+
+        foreach (string childSql in selectCommands.Skip(1))
+        {
+            Assert.DoesNotContain("ClientRedirectUris", childSql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ClientCorsOrigins", childSql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ClientSecrets", childSql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ClientProperties", childSql, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task GetClientBasicsAsync_ExistingClient_ReturnsBasicsInSingleReadCommand()
+    {
+        string clientId = "projected-basics-" + Guid.NewGuid().ToString("N");
+        await SeedAsync(MakeClient(clientId, "Basics Client", "Basics description"));
+
+        _factory.ConfigurationCommands.Reset();
+
+        ClientBasicsModel? basics = null;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientOverviewService service = sp.GetRequiredService<IClientOverviewService>();
+            basics = await service.GetClientBasicsAsync(ClientId.Create(clientId));
+        });
+
+        Assert.NotNull(basics);
+        Assert.Equal(clientId, basics!.ClientId);
+        Assert.Equal("Basics Client", basics.ClientName);
+        Assert.Equal("Basics description", basics.Description);
+
+        Assert.Equal(1, _factory.ConfigurationCommands.ReadCount);
+        string sql = Assert.Single(_factory.ConfigurationCommands.Commands,
+            c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain("ClientRedirectUris", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientCorsOrigins", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientSecrets", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientProperties", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetClientBasicsAsync_BlankClientName_FallsBackToClientId()
+    {
+        string clientId = "basics-blank-name-" + Guid.NewGuid().ToString("N");
+        await SeedAsync(MakeClient(clientId, "   ", "Fallback description"));
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientOverviewService service = sp.GetRequiredService<IClientOverviewService>();
+            ClientBasicsModel? basics = await service.GetClientBasicsAsync(ClientId.Create(clientId));
+
+            Assert.NotNull(basics);
+            Assert.Equal(clientId, basics!.ClientName);
+            Assert.Equal("Fallback description", basics.Description);
+        });
+    }
+
+    [Fact]
+    public async Task GetClientBasicsAsync_NonExistentClient_ReturnsNull()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientOverviewService service = sp.GetRequiredService<IClientOverviewService>();
+            ClientBasicsModel? basics =
+                await service.GetClientBasicsAsync(ClientId.Create("non-existent-basics-client-xyz"));
+            Assert.Null(basics);
+        });
+    }
 }
