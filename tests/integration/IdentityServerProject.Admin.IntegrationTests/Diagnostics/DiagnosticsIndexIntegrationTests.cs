@@ -168,6 +168,62 @@ public class DiagnosticsIndexIntegrationTests : IDisposable
         Assert.NotNull(link);
         Assert.Contains("user-42", link!.GetAttribute("href"));
         Assert.Contains("tab=claims", link.GetAttribute("href"));
+        Assert.Null(document.QuerySelector("#reserved-claim-holders-truncated"));
+    }
+
+    [Fact]
+    public async Task Get_TruncatedReservedClaimHolders_RendersTruncationNoticeWithTotalCount()
+    {
+        DiagnosticsModel model = AllHealthyModel();
+        model.ReservedClaimHolders = new List<ReservedClaimHolder>
+        {
+            new()
+            {
+                UserId = UserId.Create("user-42"),
+                UserName = "jane.doe",
+                ClaimType = "role",
+                ClaimValue = "SysAdmin"
+            }
+        };
+        model.TotalReservedClaimHolders = 250;
+
+        HttpClient httpClient = CreateClient(MockService(model));
+
+        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Diagnostics");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        IDocument document = await GetDocumentAsync(response);
+        Assert.Null(document.QuerySelector("#reserved-claims-empty"));
+
+        IElement? notice = document.QuerySelector("#reserved-claim-holders-truncated");
+        Assert.NotNull(notice);
+        Assert.Contains("Showing 1 of 250", notice!.TextContent);
+        Assert.NotNull(document.QuerySelector("#reserved-claim-holders"));
+    }
+
+    [Fact]
+    public async Task GetAdminDashboard_UsesDashboardCountPathAndDisplaysTotalCountWithoutHolderRows()
+    {
+        DiagnosticsModel model = AllHealthyModel();
+        model.TotalReservedClaimHolders = 150;
+        model.ReservedClaimHolders = [];
+
+        var mock = new Mock<IDiagnosticsService>();
+        mock.Setup(s => s.GetDashboardDiagnosticsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(model);
+
+        HttpClient httpClient = CreateClient(mock.Object);
+
+        HttpResponseMessage response = await httpClient.GetAsync("/Admin");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        IDocument document = await GetDocumentAsync(response);
+        IElement? alert = document.QuerySelector("#dashboard-alert");
+        Assert.NotNull(alert);
+        Assert.Contains("150 users holding unauthorized reserved claim types.", alert!.TextContent);
+
+        mock.Verify(s => s.GetDashboardDiagnosticsAsync(It.IsAny<CancellationToken>()), Times.Once);
+        mock.Verify(s => s.GetDiagnosticsAsync(It.IsAny<CancellationToken>()), Times.Never);
+        mock.Verify(s => s.GetDiagnosticsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

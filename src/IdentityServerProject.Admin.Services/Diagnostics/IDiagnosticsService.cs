@@ -37,9 +37,21 @@ public class DiagnosticsModel
     public List<SigningKeySummary> ActiveValidationKeys { get; set; } = new();
 
     /// <summary>
-    ///     Users holding a reserved-type user claim. Empty is the expected state.
+    ///     Users holding a reserved-type user claim (bounded to the requested limit). Empty is the expected state.
     /// </summary>
     public List<ReservedClaimHolder> ReservedClaimHolders { get; set; } = new();
+
+    /// <summary>
+    ///     Total number of stored reserved-type user claims across all users, even when
+    ///     <see cref="ReservedClaimHolders" /> is truncated or omitted for summary views.
+    /// </summary>
+    public int TotalReservedClaimHolders { get; set; }
+
+    /// <summary>
+    ///     True when <see cref="TotalReservedClaimHolders" /> exceeds the number of rows returned
+    ///     in <see cref="ReservedClaimHolders" />.
+    /// </summary>
+    public bool ReservedClaimHoldersTruncated => TotalReservedClaimHolders > ReservedClaimHolders.Count;
 }
 
 /// <summary>
@@ -50,4 +62,14 @@ public class DiagnosticsModel
 public interface IDiagnosticsService
 {
     Task<DiagnosticsModel> GetDiagnosticsAsync(CancellationToken cancellationToken = default);
+
+    Task<DiagnosticsModel> GetDiagnosticsAsync(
+        int maxReservedClaimHolders,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Loads store health, active signing credential status, and the total reserved-claim count
+    ///     without fetching individual holder rows.
+    /// </summary>
+    Task<DiagnosticsModel> GetDashboardDiagnosticsAsync(CancellationToken cancellationToken = default);
 }

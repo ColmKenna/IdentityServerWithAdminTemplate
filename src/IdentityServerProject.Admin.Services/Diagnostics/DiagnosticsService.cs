@@ -22,7 +22,24 @@ public class DiagnosticsService(
     private readonly PersistedGrantDbContext _persistedGrantDbContext = persistedGrantDbContext;
     private readonly ReservedClaimTypePolicy _reservedClaimTypes = reservedClaimTypes;
 
-    public async Task<DiagnosticsModel> GetDiagnosticsAsync(CancellationToken cancellationToken = default)
+    public Task<DiagnosticsModel> GetDiagnosticsAsync(CancellationToken cancellationToken = default) =>
+        GetDiagnosticsAsync(IIdentityDiagnosticsStore.DefaultMaxClaimHolders, cancellationToken);
+
+    public Task<DiagnosticsModel> GetDiagnosticsAsync(
+        int maxReservedClaimHolders,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxReservedClaimHolders);
+        return GetDiagnosticsCoreAsync(includeHolders: true, maxReservedClaimHolders, cancellationToken);
+    }
+
+    public Task<DiagnosticsModel> GetDashboardDiagnosticsAsync(CancellationToken cancellationToken = default) =>
+        GetDiagnosticsCoreAsync(includeHolders: false, maxReservedClaimHolders: 0, cancellationToken);
+
+    private async Task<DiagnosticsModel> GetDiagnosticsCoreAsync(
+        bool includeHolders,
+        int maxReservedClaimHolders,
+        CancellationToken cancellationToken)
     {
         var model = new DiagnosticsModel
         {
@@ -50,33 +67,48 @@ public class DiagnosticsService(
             model.SigningAlgorithm = "(error)";
         }
 
-        try
+        if (includeHolders)
         {
-            IReadOnlyCollection<SecurityKeyInfo> validationKeys =
-                await _keyMaterialService.GetValidationKeysAsync(cancellationToken);
-            model.ActiveValidationKeys = validationKeys
-                .Select(k => new SigningKeySummary
-                {
-                    KeyId = k.Key.KeyId ?? "(unknown)",
-                    Algorithm = k.SigningAlgorithm,
-                    IsX509Certificate = k.Key is X509SecurityKey
-                })
-                .ToList();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to load validation keys from key material service.");
-            model.ActiveValidationKeys = [];
+            try
+            {
+                IReadOnlyCollection<SecurityKeyInfo> validationKeys =
+                    await _keyMaterialService.GetValidationKeysAsync(cancellationToken);
+                model.ActiveValidationKeys = validationKeys
+                    .Select(k => new SigningKeySummary
+                    {
+                        KeyId = k.Key.KeyId ?? "(unknown)",
+                        Algorithm = k.SigningAlgorithm,
+                        IsX509Certificate = k.Key is X509SecurityKey
+                    })
+                    .ToList();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to load validation keys from key material service.");
+                model.ActiveValidationKeys = [];
+            }
         }
 
         try
         {
-            model.ReservedClaimHolders = await FindReservedClaimHoldersAsync(cancellationToken);
+            if (includeHolders)
+            {
+                ClaimHoldersPage page =
+                    await FindReservedClaimHoldersAsync(maxReservedClaimHolders, cancellationToken);
+                model.ReservedClaimHolders = page.Holders.ToList();
+                model.TotalReservedClaimHolders = page.TotalCount;
+            }
+            else
+            {
+                model.TotalReservedClaimHolders = await CountReservedClaimHoldersAsync(cancellationToken);
+                model.ReservedClaimHolders = [];
+            }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to query reserved claim holders.");
             model.ReservedClaimHolders = [];
+            model.TotalReservedClaimHolders = 0;
         }
 
         return model;
@@ -93,21 +125,35 @@ public class DiagnosticsService(
     ///     whatever the row count — filtered in memory against the authoritative policy, and only the
     ///     matching types are then fetched with their holders.
     /// </remarks>
-    private async Task<List<ReservedClaimHolder>> FindReservedClaimHoldersAsync(CancellationToken cancellationToken)
+    private async Task<List<string>> FindReservedClaimTypesAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<string> distinctClaimTypes =
             await _identityStore.GetDistinctUserClaimTypesAsync(cancellationToken);
 
-        var reservedClaimTypes = distinctClaimTypes
+        return distinctClaimTypes
             .Where(t => _reservedClaimTypes.IsReserved(t))
             .ToList();
+    }
 
+    private async Task<int> CountReservedClaimHoldersAsync(CancellationToken cancellationToken)
+    {
+        List<string> reservedClaimTypes = await FindReservedClaimTypesAsync(cancellationToken);
         if (reservedClaimTypes.Count == 0)
-            return new List<ReservedClaimHolder>();
+            return 0;
 
-        IReadOnlyList<ReservedClaimHolder> holders =
-            await _identityStore.GetClaimHoldersAsync(reservedClaimTypes, cancellationToken);
-        return holders.ToList();
+        return await _identityStore.CountClaimHoldersAsync(reservedClaimTypes, cancellationToken);
+    }
+
+    private async Task<ClaimHoldersPage> FindReservedClaimHoldersAsync(
+        int maxReservedClaimHolders,
+        CancellationToken cancellationToken)
+    {
+        List<string> reservedClaimTypes = await FindReservedClaimTypesAsync(cancellationToken);
+        if (reservedClaimTypes.Count == 0)
+            return new ClaimHoldersPage([], 0);
+
+        return await _identityStore.GetClaimHoldersAsync(
+            reservedClaimTypes, maxReservedClaimHolders, cancellationToken);
     }
 
     private static async Task<StoreHealthStatus> CheckStoreAsync(

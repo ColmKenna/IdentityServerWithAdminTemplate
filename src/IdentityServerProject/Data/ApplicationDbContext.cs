@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,6 +18,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        builder.Entity<IdentityUserClaim<string>>(entity =>
+        {
+            entity.Property(x => x.ClaimType).HasMaxLength(450);
+            entity.HasIndex(x => new { x.ClaimType, x.UserId });
+        });
 
         builder.Entity<AuditLogEntry>(entity =>
         {
