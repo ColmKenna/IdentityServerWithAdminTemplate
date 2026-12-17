@@ -2,9 +2,12 @@ using AngleSharp.Dom;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using IdentityServerProject.Mobile.Core.Auth;
 using IdentityServerProject.Mobile.Core.Components;
 using IdentityServerProject.Mobile.Core.Components.Layout;
 using IdentityServerProject.Mobile.Core.Components.Pages;
+using IdentityServerProject.Mobile.Core.Sync;
+using IdentityServerProject.Mobile.Core.UnitTests.Infrastructure;
 
 namespace IdentityServerProject.Mobile.Core.UnitTests.Components;
 
@@ -229,6 +232,7 @@ public sealed class AccessibilityTests : ClientComponentContext
         Assert.Contains("width=device-width, initial-scale=1.0, viewport-fit=cover", indexHtml);
         Assert.DoesNotContain("maximum-scale=1.0", indexHtml);
         Assert.DoesNotContain("user-scalable=no", indexHtml);
+        Assert.Contains("<div id=\"blazor-error-ui\" role=\"alert\">", indexHtml);
 
         string mainPageXaml = File.ReadAllText(Path.Combine(repoRoot, "src", "IdentityServerProject.Mobile", "MainPage.xaml"));
         Assert.Contains("Selector=\"head::after\"", mainPageXaml);
@@ -241,6 +245,102 @@ public sealed class AccessibilityTests : ClientComponentContext
         Assert.Contains("@media (prefers-reduced-motion: reduce)", appCss);
         Assert.Contains(".empty-title", appCss);
         Assert.DoesNotContain(".empty h3", appCss);
+        Assert.Contains(".visually-hidden", appCss);
+    }
+
+    // ---- Live Regions: SyncNotice & Notes Search ----
+
+    [Fact]
+    public async Task SyncNotice_KeepsPoliteAndAssertiveLiveContainersMounted_AndRoutesStatesBySeverity()
+    {
+        await SignInAsync();
+        IRenderedComponent<SyncNotice> cut = Render<SyncNotice>();
+
+        IElement politeRegion = cut.Find("div[role='status'][aria-live='polite'][aria-atomic='true']");
+        IElement assertiveRegion = cut.Find("div[role='alert'][aria-live='assertive'][aria-atomic='true']");
+        Assert.Empty(politeRegion.TextContent.Trim());
+        Assert.Empty(assertiveRegion.TextContent.Trim());
+
+        // Info state (Offline) routes to polite status region
+        await App.AddNoteAsync("Offline note");
+        App.Network.IsOnline = false;
+        await App.Coordinator.SyncNowAsync();
+
+        cut.WaitForAssertion(() =>
+        {
+            IElement polite = cut.Find("div[role='status'][aria-live='polite'][aria-atomic='true']");
+            IElement assertive = cut.Find("div[role='alert'][aria-live='assertive'][aria-atomic='true']");
+            Assert.NotNull(polite.QuerySelector(".notice.notice-info"));
+            Assert.Contains("You're offline", polite.TextContent);
+            Assert.Empty(assertive.TextContent.Trim());
+        });
+
+        // Warn state (Failed) routes to assertive alert region
+        App.Network.IsOnline = true;
+        App.Api.OnPush = _ => throw new HttpRequestException("offline");
+        await App.Coordinator.SyncNowAsync();
+
+        cut.WaitForAssertion(() =>
+        {
+            IElement polite = cut.Find("div[role='status'][aria-live='polite'][aria-atomic='true']");
+            IElement assertive = cut.Find("div[role='alert'][aria-live='assertive'][aria-atomic='true']");
+            Assert.Empty(polite.TextContent.Trim());
+            Assert.NotNull(assertive.QuerySelector(".notice.notice-warn"));
+            Assert.Contains("safe on this device", assertive.TextContent);
+        });
+
+        // Warn state (AuthRequired) routes to assertive alert region with sign-in link
+        App.Time.Advance(TimeSpan.FromHours(2));
+        App.Oidc.OnRefresh = _ => Task.FromResult(AuthResult.Failed(AuthFailure.Rejected));
+        await App.Session.GetAccessTokenAsync();
+        await App.Coordinator.SyncNowAsync();
+
+        cut.WaitForAssertion(() =>
+        {
+            IElement polite = cut.Find("div[role='status'][aria-live='polite'][aria-atomic='true']");
+            IElement assertive = cut.Find("div[role='alert'][aria-live='assertive'][aria-atomic='true']");
+            Assert.Empty(polite.TextContent.Trim());
+            Assert.NotNull(assertive.QuerySelector(".notice.notice-warn a[href='settings']"));
+            Assert.Contains("Your sign-in has expired", assertive.TextContent);
+        });
+    }
+
+    [Fact]
+    public async Task Notes_LiveSearch_AnnouncesDebouncedMatchCountsAndZeroMatches()
+    {
+        await App.AddNoteAsync("Harbour ferry", "Morning crossing");
+        await App.AddNoteAsync("Harbour market", "Fresh fruit");
+        await App.AddNoteAsync("Groceries", "Milk and bread");
+
+        IRenderedComponent<Notes> page = Render<Notes>();
+        page.WaitForAssertion(() => Assert.Equal(3, page.FindAll(".row").Count));
+
+        IElement liveRegion = page.Find("div.visually-hidden[role='status'][aria-live='polite'][aria-atomic='true']");
+        Assert.Equal(string.Empty, liveRegion.TextContent);
+
+        // Multiple matches
+        page.Find("input.search").Input("Harbour");
+        page.WaitForAssertion(
+            () => Assert.Equal("2 notes match “Harbour”.", page.Find("div.visually-hidden[role='status']").TextContent),
+            TimeSpan.FromSeconds(2));
+
+        // Single match
+        page.Find("input.search").Input("Groceries");
+        page.WaitForAssertion(
+            () => Assert.Equal("1 note matches “Groceries”.", page.Find("div.visually-hidden[role='status']").TextContent),
+            TimeSpan.FromSeconds(2));
+
+        // Zero matches
+        page.Find("input.search").Input("zzz");
+        page.WaitForAssertion(
+            () => Assert.Equal("No notes match “zzz”.", page.Find("div.visually-hidden[role='status']").TextContent),
+            TimeSpan.FromSeconds(2));
+
+        // Clearing search announces restored list count
+        page.Find("input.search").Input(string.Empty);
+        page.WaitForAssertion(
+            () => Assert.Equal("Showing 3 notes.", page.Find("div.visually-hidden[role='status']").TextContent),
+            TimeSpan.FromSeconds(2));
     }
 
     private static string LocateRepoRoot()

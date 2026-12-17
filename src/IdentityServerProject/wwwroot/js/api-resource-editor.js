@@ -35,22 +35,5 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    const copyButton = document.getElementById('copy-secret-btn');
-    if (copyButton) {
-        copyButton.addEventListener('click', () => {
-            const target = document.getElementById(copyButton.dataset.copyTarget);
-            if (!target) {
-                return;
-            }
-
-            navigator.clipboard.writeText(target.textContent || '').then(() => {
-                copyButton.textContent = 'Copied!';
-                setTimeout(() => {
-                    copyButton.textContent = 'Copy';
-                }, 2000);
-            });
-        });
-    }
-
     wireQueryStringTabs(document.getElementById('api-resource-editor-tabs'), 'basics');
 });

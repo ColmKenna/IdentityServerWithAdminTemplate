@@ -191,3 +191,15 @@ ul { list-style: none; margin: 0; padding: 0; }
 
 /* FocusOnNavigate moves focus to the page heading for screen readers; it should not draw a ring around it. */
 h1:focus { outline: none; }
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
