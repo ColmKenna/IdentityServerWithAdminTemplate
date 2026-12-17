@@ -23,6 +23,24 @@ public sealed class NoteService(LocalDatabase database, LocalDataChanges changes
         return await query.OrderByDescending(n => n.UpdatedAt).ToListAsync(cancellationToken);
     }
 
+    public async Task<NoteHomeSummary> GetHomeSummaryAsync(int recentCount = 5, CancellationToken cancellationToken = default)
+    {
+        await using MobileDbContext context = await database.OpenAsync(cancellationToken);
+        IQueryable<Note> notes = context.Notes.AsNoTracking();
+
+        int totalCount = await notes.CountAsync(cancellationToken);
+        int pendingCount = await notes.CountAsync(n => n.SyncStatus == SyncStatus.Pending, cancellationToken);
+        IReadOnlyList<NoteSummaryItem> recentNotes = recentCount > 0
+            ? await notes
+                .OrderByDescending(n => n.UpdatedAt)
+                .Take(recentCount)
+                .Select(n => new NoteSummaryItem(n.Id, n.Title, n.UpdatedAt, n.SyncStatus))
+                .ToListAsync(cancellationToken)
+            : [];
+
+        return new NoteHomeSummary(totalCount, pendingCount, recentNotes);
+    }
+
     public async Task<Note?> GetAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await using MobileDbContext context = await database.OpenAsync(cancellationToken);
