@@ -94,5 +94,27 @@ public class ResetPasswordPageModelTests
         Assert.Equal("./Details", redirect.PageName);
         Assert.Equal("user-1", redirect.RouteValues!["id"]);
         Assert.Equal("Password has been successfully reset.", model.TempData["StatusMessage"]);
+        Assert.False(model.TempData.ContainsKey("WarningMessage"));
+    }
+
+    [Fact]
+    public async Task OnPostAsync_SuccessWithWarning_ForwardsWarningMessageToTempDataAndRedirectsToDetails()
+    {
+        const string warning =
+            "Password was reset and access was revoked locally, but one or more clients could not be notified.";
+        var service = new Mock<IUserDetailsService>();
+        service.Setup(s => s.ResetPasswordAsync(UserId.Create("user-1"), "new-password", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PasswordResetResult.Succeeded(warning));
+        ResetPasswordModel model = CreateModel(service);
+        model.Id = "user-1";
+        model.Input = new ResetPasswordInputModel { NewPassword = "new-password", ConfirmPassword = "new-password" };
+
+        IActionResult result = await model.OnPostAsync(CancellationToken.None);
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Equal("./Details", redirect.PageName);
+        Assert.Equal("user-1", redirect.RouteValues!["id"]);
+        Assert.Equal("Password has been successfully reset.", model.TempData["StatusMessage"]);
+        Assert.Equal(warning, model.TempData["WarningMessage"]);
     }
 }

@@ -54,6 +54,8 @@ public class ResetPasswordModel(IUserDetailsService userDetailsService) : PageMo
         }
 
         TempData["StatusMessage"] = "Password has been successfully reset.";
+        if (!string.IsNullOrWhiteSpace(result.WarningMessage))
+            TempData["WarningMessage"] = result.WarningMessage;
         return RedirectToPage("./Details", new { id = Id });
     }
 

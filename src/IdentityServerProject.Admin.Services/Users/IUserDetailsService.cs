@@ -132,7 +132,8 @@ public interface IUserDetailsService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     Resets a user's password.
+    ///     Resets a user's password, deletes persisted grants, and sends back-channel logout notifications
+    ///     to affected clients.
     /// </summary>
     Task<PasswordResetResult> ResetPasswordAsync(UserId userId, string newPassword,
         CancellationToken cancellationToken = default);
@@ -158,8 +159,10 @@ public class PasswordResetResult
 {
     public bool Success { get; set; }
     public string? ErrorMessage { get; set; }
+    public string? WarningMessage { get; set; }
 
-    public static PasswordResetResult Succeeded() => new() { Success = true };
+    public static PasswordResetResult Succeeded(string? warningMessage = null) =>
+        new() { Success = true, WarningMessage = warningMessage };
 
     public static PasswordResetResult Failed(string errorMessage) =>
         new() { Success = false, ErrorMessage = errorMessage };
