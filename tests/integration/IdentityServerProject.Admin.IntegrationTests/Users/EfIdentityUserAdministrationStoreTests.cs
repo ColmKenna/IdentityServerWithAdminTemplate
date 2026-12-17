@@ -1,8 +1,10 @@
+using System.Security.Claims;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Data;
 using IdentityServerProject.Data.Adapters;
 using IdentityServerProject.Services.Users;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
@@ -11,10 +13,11 @@ namespace IdentityServerProject.Admin.IntegrationTests.Users;
 /// <summary>
 ///     Focused adapter tests for <see cref="EfIdentityUserAdministrationStore" /> covering paths that
 ///     need a mocked <see cref="UserManager{TUser}" /> rather than end-to-end DI resolution - namely,
-///     how a mid-sequence Identity failure during unlock is reported without partially applying the
-///     remaining step. The rest of the port's behavior is exercised indirectly through
-///     <see cref="UserListServiceTests" />, <see cref="UserCreateServiceTests" />, and
-///     <see cref="UserDetailsServiceTests" /> via the real (SQLite in-memory) DI container.
+///     mid-sequence Identity failures, transaction rollbacks on <see cref="IdentityResult.Failed" />,
+///     and self-action guards across user mutation workflows. The rest of the port's behavior is
+///     exercised indirectly through <see cref="UserListServiceTests" />,
+///     <see cref="UserCreateServiceTests" />, and <see cref="UserDetailsServiceTests" /> via the real
+///     (SQLite in-memory) DI container.
 /// </summary>
 public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFactory>
 {
@@ -106,6 +109,440 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             Assert.Equal(UserUnlockStatus.NotFound, outcome.Result.Status);
             Assert.Equal("missing-user", outcome.TargetName);
         });
+    }
+
+    [Fact]
+    public async Task AddRoleAsync_AddToRoleFailure_RollsBackTransactionAndFormatsErrors()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser user = MakeUser(tag, "add-role-fail");
+        string roleName = $"Role-{tag}";
+        string sentinelRoleId = $"sentinel-{tag}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            RoleManager<IdentityRole> roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            await roleManager.CreateAsync(new IdentityRole(roleName));
+
+            Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+            userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+            userManager.Setup(m => m.IsInRoleAsync(user, roleName)).ReturnsAsync(false);
+            userManager.Setup(m => m.AddToRoleAsync(user, roleName)).Returns(async () =>
+            {
+                await StageSentinelRoleAsync(dbContext, sentinelRoleId);
+                return IdentityResult.Failed(
+                    new IdentityError { Description = "Role assignment failed." },
+                    new IdentityError { Description = "Constraint violated." });
+            });
+
+            var store = new EfIdentityUserAdministrationStore(dbContext, userManager.Object, roleManager);
+            RoleAdditionOutcome outcome = await store.AddRoleAsync(UserId.Create(user.Id), roleName);
+
+            Assert.Equal(RoleAdditionStatus.ValidationFailed, outcome.Status);
+            Assert.Equal(user.UserName, outcome.TargetName);
+            Assert.Equal("Role assignment failed. Constraint violated.", outcome.ErrorMessage);
+            Assert.Null(dbContext.Database.CurrentTransaction);
+            Assert.False(await dbContext.Roles.AsNoTracking().AnyAsync(r => r.Id == sentinelRoleId));
+            userManager.Verify(m => m.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        });
+    }
+
+    [Fact]
+    public async Task AddRoleAsync_SecurityStampFailure_RollsBackTransactionAndFormatsErrors()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser user = MakeUser(tag, "add-role-stamp-fail");
+        string roleName = $"Role-{tag}";
+        string sentinelRoleId = $"sentinel-{tag}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            RoleManager<IdentityRole> roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            await roleManager.CreateAsync(new IdentityRole(roleName));
+
+            Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+            userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+            userManager.Setup(m => m.IsInRoleAsync(user, roleName)).ReturnsAsync(false);
+            userManager.Setup(m => m.AddToRoleAsync(user, roleName)).Returns(async () =>
+            {
+                await StageSentinelRoleAsync(dbContext, sentinelRoleId);
+                return IdentityResult.Success;
+            });
+            userManager.Setup(m => m.UpdateSecurityStampAsync(user)).ReturnsAsync(
+                IdentityResult.Failed(new IdentityError { Description = "Security stamp update failed." }));
+
+            var store = new EfIdentityUserAdministrationStore(dbContext, userManager.Object, roleManager);
+            RoleAdditionOutcome outcome = await store.AddRoleAsync(UserId.Create(user.Id), roleName);
+
+            Assert.Equal(RoleAdditionStatus.ValidationFailed, outcome.Status);
+            Assert.Equal(user.UserName, outcome.TargetName);
+            Assert.Equal("Security stamp update failed.", outcome.ErrorMessage);
+            Assert.Null(dbContext.Database.CurrentTransaction);
+            Assert.False(await dbContext.Roles.AsNoTracking().AnyAsync(r => r.Id == sentinelRoleId));
+        });
+    }
+
+    [Fact]
+    public async Task AddClaimAsync_AddClaimFailure_RollsBackTransactionAndFormatsErrors()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser user = MakeUser(tag, "add-claim-fail");
+        string sentinelRoleId = $"sentinel-{tag}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+            userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+            userManager.Setup(m => m.AddClaimAsync(user, It.IsAny<Claim>())).Returns(async () =>
+            {
+                await StageSentinelRoleAsync(dbContext, sentinelRoleId);
+                return IdentityResult.Failed(
+                    new IdentityError { Description = "Claim rejected." },
+                    new IdentityError { Description = "Invalid value." });
+            });
+
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+
+            ClaimMutationOutcome outcome =
+                await store.AddClaimAsync(UserId.Create(user.Id), new UserClaim("department", "sales"));
+
+            Assert.Equal(ClaimMutationStatus.ValidationFailed, outcome.Status);
+            Assert.Equal(user.UserName, outcome.TargetName);
+            Assert.Equal("Claim rejected. Invalid value.", outcome.ErrorMessage);
+            Assert.Null(dbContext.Database.CurrentTransaction);
+            Assert.False(await dbContext.Roles.AsNoTracking().AnyAsync(r => r.Id == sentinelRoleId));
+            userManager.Verify(m => m.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        });
+    }
+
+    [Fact]
+    public async Task RemoveClaimAsync_RemoveClaimFailure_RollsBackTransactionAndFormatsErrors()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser user = MakeUser(tag, "remove-claim-fail");
+        string sentinelRoleId = $"sentinel-{tag}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+            userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+            userManager.Setup(m => m.RemoveClaimAsync(user, It.IsAny<Claim>())).Returns(async () =>
+            {
+                await StageSentinelRoleAsync(dbContext, sentinelRoleId);
+                return IdentityResult.Failed(new IdentityError { Description = "Claim removal failed." });
+            });
+
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+
+            ClaimMutationOutcome outcome =
+                await store.RemoveClaimAsync(UserId.Create(user.Id), new UserClaim("department", "sales"));
+
+            Assert.Equal(ClaimMutationStatus.ValidationFailed, outcome.Status);
+            Assert.Equal(user.UserName, outcome.TargetName);
+            Assert.Equal("Claim removal failed.", outcome.ErrorMessage);
+            Assert.Null(dbContext.Database.CurrentTransaction);
+            Assert.False(await dbContext.Roles.AsNoTracking().AnyAsync(r => r.Id == sentinelRoleId));
+            userManager.Verify(m => m.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        });
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_ResetFailure_RollsBackTransactionAndFormatsErrors()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser user = MakeUser(tag, "reset-pw-fail");
+        string sentinelRoleId = $"sentinel-{tag}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+            userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+            userManager.Setup(m => m.GeneratePasswordResetTokenAsync(user)).ReturnsAsync("reset-token");
+            userManager.Setup(m => m.ResetPasswordAsync(user, "reset-token", "Weak1!")).Returns(async () =>
+            {
+                await StageSentinelRoleAsync(dbContext, sentinelRoleId);
+                return IdentityResult.Failed(
+                    new IdentityError { Description = "Password too short." },
+                    new IdentityError { Description = "Needs symbol." });
+            });
+
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+
+            PasswordResetOutcome outcome = await store.ResetPasswordAsync(UserId.Create(user.Id), "Weak1!");
+
+            Assert.Equal(PasswordResetStatus.ValidationFailed, outcome.Status);
+            Assert.Equal(user.UserName, outcome.TargetName);
+            Assert.Equal("Password too short. Needs symbol.", outcome.ErrorMessage);
+            Assert.Null(dbContext.Database.CurrentTransaction);
+            Assert.False(await dbContext.Roles.AsNoTracking().AnyAsync(r => r.Id == sentinelRoleId));
+        });
+    }
+
+    [Fact]
+    public async Task SuspendUserAsync_SetLockoutFailure_RollsBackTransactionAndReturnsValidationFailed()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser user = MakeUser(tag, "suspend-fail");
+        string sentinelRoleId = $"sentinel-{tag}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+            userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+            userManager.Setup(m => m.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue)).Returns(async () =>
+            {
+                await StageSentinelRoleAsync(dbContext, sentinelRoleId);
+                return IdentityResult.Failed(new IdentityError { Description = "Lockout update failed." });
+            });
+
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+
+            UserSuspendOutcome outcome = await store.SuspendUserAsync(
+                new UserActionContext(UserId.Create(user.Id), UserId.Create("other-admin")));
+
+            Assert.Equal(UserSuspendStatus.ValidationFailed, outcome.Status);
+            Assert.Equal(user.UserName, outcome.TargetName);
+            Assert.Null(outcome.ErrorMessage);
+            Assert.Null(dbContext.Database.CurrentTransaction);
+            Assert.False(await dbContext.Roles.AsNoTracking().AnyAsync(r => r.Id == sentinelRoleId));
+        });
+    }
+
+    [Fact]
+    public async Task SuspendUserAsync_SelfAction_ReturnsSelfActionBlockedWithoutStartingMutation()
+    {
+        ApplicationUser user = MakeUser(Guid.NewGuid().ToString("N"), "suspend-self");
+        Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+        userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+
+            UserSuspendOutcome outcome = await store.SuspendUserAsync(
+                new UserActionContext(UserId.Create(user.Id), UserId.Create(user.Id)));
+
+            Assert.Equal(UserSuspendStatus.SelfActionBlocked, outcome.Status);
+            Assert.Equal(user.UserName, outcome.TargetName);
+            Assert.Null(dbContext.Database.CurrentTransaction);
+            userManager.Verify(
+                m => m.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>()),
+                Times.Never);
+        });
+    }
+
+    [Fact]
+    public async Task DeleteUserAsync_DeleteFailure_RollsBackTransactionAndReturnsValidationFailed()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser user = MakeUser(tag, "delete-fail");
+        string sentinelRoleId = $"sentinel-{tag}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+            userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+            userManager.Setup(m => m.DeleteAsync(user)).Returns(async () =>
+            {
+                await StageSentinelRoleAsync(dbContext, sentinelRoleId);
+                return IdentityResult.Failed(new IdentityError { Description = "Delete failed." });
+            });
+
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+
+            UserDeleteOutcome outcome = await store.DeleteUserAsync(
+                new UserActionContext(UserId.Create(user.Id), UserId.Create("other-admin")));
+
+            Assert.Equal(UserDeleteStatus.ValidationFailed, outcome.Status);
+            Assert.Equal(user.UserName, outcome.TargetName);
+            Assert.Null(outcome.ErrorMessage);
+            Assert.Null(dbContext.Database.CurrentTransaction);
+            Assert.False(await dbContext.Roles.AsNoTracking().AnyAsync(r => r.Id == sentinelRoleId));
+        });
+    }
+
+    [Fact]
+    public async Task DeleteUserAsync_SelfAction_ReturnsSelfActionBlockedWithoutStartingMutation()
+    {
+        ApplicationUser user = MakeUser(Guid.NewGuid().ToString("N"), "delete-self");
+        Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+        userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+
+            UserDeleteOutcome outcome = await store.DeleteUserAsync(
+                new UserActionContext(UserId.Create(user.Id), UserId.Create(user.Id)));
+
+            Assert.Equal(UserDeleteStatus.SelfActionBlocked, outcome.Status);
+            Assert.Equal(user.UserName, outcome.TargetName);
+            Assert.Null(dbContext.Database.CurrentTransaction);
+            userManager.Verify(m => m.DeleteAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        });
+    }
+
+    [Fact]
+    public async Task RotateSecurityStampAsync_SelfAction_ReturnsSelfActionBlockedWithoutUpdatingSecurityStamp()
+    {
+        ApplicationUser user = MakeUser(Guid.NewGuid().ToString("N"), "rotate-self");
+        Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+        userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+
+            SecurityStampRotationOutcome outcome = await store.RotateSecurityStampAsync(
+                new UserActionContext(UserId.Create(user.Id), UserId.Create(user.Id)));
+
+            Assert.Equal(SecurityStampRotationStatus.SelfActionBlocked, outcome.Status);
+            Assert.Equal(user.UserName, outcome.TargetName);
+            Assert.Null(dbContext.Database.CurrentTransaction);
+            userManager.Verify(m => m.UpdateSecurityStampAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        });
+    }
+
+    [Fact]
+    public async Task RotateSecurityStampAsync_UpdateFailure_ThrowsInvalidOperationExceptionAndRollsBackTransaction()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser user = MakeUser(tag, "rotate-fail");
+        string sentinelRoleId = $"sentinel-{tag}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+            userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+            userManager.Setup(m => m.UpdateSecurityStampAsync(user)).Returns(async () =>
+            {
+                await StageSentinelRoleAsync(dbContext, sentinelRoleId);
+                return IdentityResult.Failed(new IdentityError { Description = "Stamp rotation failed." });
+            });
+
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+
+            InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                store.RotateSecurityStampAsync(
+                    new UserActionContext(UserId.Create(user.Id), UserId.Create("other-admin"))));
+
+            Assert.Equal("The user's security stamp could not be updated.", ex.Message);
+            Assert.Null(dbContext.Database.CurrentTransaction);
+            Assert.False(await dbContext.Roles.AsNoTracking().AnyAsync(r => r.Id == sentinelRoleId));
+        });
+    }
+
+    [Fact]
+    public async Task RemoveRoleAsync_RemoveFromRoleFailure_RollsBackTransactionAndFormatsErrors()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser user = MakeUser(tag, "remove-role-fail");
+        string roleName = $"Editor-{tag}";
+        string sentinelRoleId = $"sentinel-{tag}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            RoleManager<IdentityRole> roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            var role = new IdentityRole(roleName);
+            await roleManager.CreateAsync(role);
+            dbContext.Users.Add(user);
+            dbContext.UserRoles.Add(new IdentityUserRole<string> { UserId = user.Id, RoleId = role.Id });
+            await dbContext.SaveChangesAsync();
+
+            Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+            userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+            userManager.Setup(m => m.RemoveFromRoleAsync(user, roleName)).Returns(async () =>
+            {
+                await StageSentinelRoleAsync(dbContext, sentinelRoleId);
+                return IdentityResult.Failed(
+                    new IdentityError { Description = "Role removal failed." },
+                    new IdentityError { Description = "Store error." });
+            });
+
+            var store = new EfIdentityUserAdministrationStore(dbContext, userManager.Object, roleManager);
+            RoleRemovalOutcome outcome = await store.RemoveRoleAsync(
+                UserId.Create(user.Id),
+                roleName,
+                "Administrator",
+                UserId.Create("other-admin"));
+
+            Assert.Equal(RoleRemovalStatus.ValidationFailed, outcome.Status);
+            Assert.Equal(user.UserName, outcome.TargetName);
+            Assert.False(outcome.RoleWasRemoved);
+            Assert.Equal("Role removal failed. Store error.", outcome.ErrorMessage);
+            Assert.Null(dbContext.Database.CurrentTransaction);
+            Assert.False(await dbContext.Roles.AsNoTracking().AnyAsync(r => r.Id == sentinelRoleId));
+        });
+    }
+
+    [Fact]
+    public async Task RemoveRoleAsync_ProtectedRoleSelfAction_ReturnsSelfDemotionBlockedWithoutRemovingRole()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        ApplicationUser user = MakeUser(tag, "remove-role-self");
+        string protectedRoleName = $"ProtectedAdmin-{tag}";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            RoleManager<IdentityRole> roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            var role = new IdentityRole(protectedRoleName);
+            await roleManager.CreateAsync(role);
+            dbContext.Users.Add(user);
+            dbContext.UserRoles.Add(new IdentityUserRole<string> { UserId = user.Id, RoleId = role.Id });
+            await dbContext.SaveChangesAsync();
+
+            Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+            userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+
+            var store = new EfIdentityUserAdministrationStore(dbContext, userManager.Object, roleManager);
+            RoleRemovalOutcome outcome = await store.RemoveRoleAsync(
+                UserId.Create(user.Id),
+                protectedRoleName,
+                protectedRoleName,
+                UserId.Create(user.Id));
+
+            Assert.Equal(RoleRemovalStatus.SelfDemotionBlocked, outcome.Status);
+            Assert.Equal(user.UserName, outcome.TargetName);
+            Assert.False(outcome.RoleWasRemoved);
+            Assert.Null(outcome.ErrorMessage);
+            Assert.Null(dbContext.Database.CurrentTransaction);
+            userManager.Verify(
+                m => m.RemoveFromRoleAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()),
+                Times.Never);
+        });
+    }
+
+    private static async Task StageSentinelRoleAsync(ApplicationDbContext dbContext, string sentinelRoleId)
+    {
+        dbContext.Roles.Add(new IdentityRole
+        {
+            Id = sentinelRoleId,
+            Name = sentinelRoleId,
+            NormalizedName = sentinelRoleId.ToUpperInvariant()
+        });
+        await dbContext.SaveChangesAsync();
     }
 
     private static Mock<UserManager<ApplicationUser>> CreateUserManager() => new(
