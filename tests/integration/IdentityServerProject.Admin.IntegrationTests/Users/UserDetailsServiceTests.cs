@@ -727,6 +727,98 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
+    public async Task DeleteUserAsync_MultiplePersistedGrants_DeletesWithSingleSetBasedCommandWithoutReadingRows()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string targetUserId = string.Empty;
+        string otherUserId = string.Empty;
+        string largePayload = new string('x', 4096);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser targetUser = await CreateUserAsync(userManager, tag, "delete-bulk-target");
+            ApplicationUser otherUser = await CreateUserAsync(userManager, tag, "delete-bulk-other");
+            targetUserId = targetUser.Id;
+            otherUserId = otherUser.Id;
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            grantDb.PersistedGrants.AddRange(
+                new PersistedGrant
+                {
+                    Key = $"{tag}-target-grant-1",
+                    Type = "refresh_token",
+                    ClientId = $"{tag}-client-1",
+                    SubjectId = targetUser.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(1),
+                    Data = largePayload
+                },
+                new PersistedGrant
+                {
+                    Key = $"{tag}-target-grant-2",
+                    Type = "user_consent",
+                    ClientId = $"{tag}-client-2",
+                    SubjectId = targetUser.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(1),
+                    Data = largePayload
+                },
+                new PersistedGrant
+                {
+                    Key = $"{tag}-target-grant-3",
+                    Type = "reference_token",
+                    ClientId = $"{tag}-client-3",
+                    SubjectId = targetUser.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(1),
+                    Data = largePayload
+                },
+                new PersistedGrant
+                {
+                    Key = $"{tag}-other-grant-1",
+                    Type = "refresh_token",
+                    ClientId = $"{tag}-client-1",
+                    SubjectId = otherUser.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(1),
+                    Data = largePayload
+                });
+            await grantDb.SaveChangesAsync();
+        });
+
+        _factory.PersistedGrantCommands.Reset();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+            UserDeleteResult result =
+                await service.DeleteUserAsync(new UserActionContext(UserId.Create(targetUserId),
+                    UserId.Create("another-administrator")));
+
+            Assert.True(result.Success, result.ErrorMessage);
+        });
+
+        Assert.Equal(0, _factory.PersistedGrantCommands.ReadCount);
+        var persistedGrantDeletes = _factory.PersistedGrantCommands.Commands
+            .Where(command => command.Contains("DELETE FROM \"PersistedGrants\"", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        Assert.Single(persistedGrantDeletes);
+        Assert.Contains("WHERE", persistedGrantDeletes[0], StringComparison.OrdinalIgnoreCase);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+
+            Assert.Null(await userManager.FindByIdAsync(targetUserId));
+            Assert.NotNull(await userManager.FindByIdAsync(otherUserId));
+            Assert.Empty(grantDb.PersistedGrants.Where(grant => grant.SubjectId == targetUserId));
+            Assert.Single(grantDb.PersistedGrants.Where(grant => grant.SubjectId == otherUserId));
+        });
+    }
+
+    [Fact]
     public async Task DeleteUserAsync_GrantCleanupFailure_StillDeletesTheUserAndReturnsSuccess()
     {
         string tag = Guid.NewGuid().ToString("N");
