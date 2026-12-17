@@ -60,22 +60,6 @@ public class ClientBasicsModel
     public string? LogoUri { get; set; }
 }
 
-public class ClientBasicsInputModel
-{
-    public required string ClientName { get; set; }
-    public string? Description { get; set; }
-    public bool Enabled { get; set; }
-    public string? ClientUri { get; set; }
-    public string? LogoUri { get; set; }
-}
-
-public sealed record ClientBasicsAuditValue(
-    string ClientName,
-    string? Description,
-    bool Enabled,
-    string? ClientUri,
-    string? LogoUri) : IAuditValue;
-
 public class ClientAuthenticationModel
 {
     public required ClientId ClientId { get; set; }
@@ -180,18 +164,6 @@ public class ClientAuthenticationInputModel
         set => Endpoints = Endpoints with { BackChannelLogoutSessionRequired = value };
     }
 }
-
-public sealed record ClientAuthenticationAuditValue(
-    bool RequirePkce,
-    bool RequireClientSecret,
-    IReadOnlyList<string> GrantTypes,
-    IReadOnlyList<string> RedirectUris,
-    IReadOnlyList<string> PostLogoutRedirectUris,
-    IReadOnlyList<string> CorsOrigins,
-    string? FrontChannelLogoutUri,
-    bool FrontChannelLogoutSessionRequired,
-    string? BackChannelLogoutUri,
-    bool BackChannelLogoutSessionRequired) : IAuditValue;
 
 public class ClientPermissionsModel
 {
