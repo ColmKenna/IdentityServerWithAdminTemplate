@@ -6,6 +6,7 @@ using IdentityServerProject;
 using IdentityServerProject.Configuration;
 using IdentityServerProject.Data;
 using IdentityServerProject.Data.Adapters;
+using IdentityServerProject.Security;
 using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.Diagnostics;
 using IdentityServerProject.Services.Roles;
@@ -16,6 +17,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -73,10 +75,11 @@ builder.Services
     .AddDefaultTokenProviders();
 
 // Admin mutations rotate the Identity security stamp. Validate it on every
-// authenticated request so a revoked cookie cannot remain valid until the
-// framework's default validation interval elapses.
+// authenticated request with a single scalar lookup so revoked cookies fail
+// immediately without rebuilding claims or re-encrypting the cookie.
 builder.Services.Configure<SecurityStampValidatorOptions>(options =>
     options.ValidationInterval = TimeSpan.Zero);
+builder.Services.Replace(ServiceDescriptor.Scoped<ISecurityStampValidator, ScalarSecurityStampValidator>());
 
 builder.Services.ConfigureApplicationCookie(options =>
 {

@@ -171,6 +171,15 @@ public sealed class EfIdentityUserAdministrationStore(
                 return;
             }
 
+            IdentityResult stampResult = await _userManager.UpdateSecurityStampAsync(user);
+            if (!stampResult.Succeeded)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                string errorMessage = string.Join(" ", stampResult.Errors.Select(e => e.Description));
+                outcome = new RoleAdditionOutcome(RoleAdditionStatus.ValidationFailed, targetName, errorMessage);
+                return;
+            }
+
             await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
@@ -310,6 +319,15 @@ public sealed class EfIdentityUserAdministrationStore(
                 return;
             }
 
+            IdentityResult stampResult = await _userManager.UpdateSecurityStampAsync(user);
+            if (!stampResult.Succeeded)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                string errorMessage = string.Join(" ", stampResult.Errors.Select(e => e.Description));
+                outcome = new ClaimMutationOutcome(ClaimMutationStatus.ValidationFailed, targetName, errorMessage);
+                return;
+            }
+
             await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
@@ -346,6 +364,15 @@ public sealed class EfIdentityUserAdministrationStore(
             {
                 await transaction.RollbackAsync(cancellationToken);
                 string errorMessage = string.Join(" ", result.Errors.Select(e => e.Description));
+                outcome = new ClaimMutationOutcome(ClaimMutationStatus.ValidationFailed, targetName, errorMessage);
+                return;
+            }
+
+            IdentityResult stampResult = await _userManager.UpdateSecurityStampAsync(user);
+            if (!stampResult.Succeeded)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                string errorMessage = string.Join(" ", stampResult.Errors.Select(e => e.Description));
                 outcome = new ClaimMutationOutcome(ClaimMutationStatus.ValidationFailed, targetName, errorMessage);
                 return;
             }
