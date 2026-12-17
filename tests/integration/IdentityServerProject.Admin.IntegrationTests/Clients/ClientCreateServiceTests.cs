@@ -5,12 +5,16 @@ using AngleSharp.Html.Dom;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Mappers;
+using Duende.IdentityServer.Validation;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
+using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Caching;
 using IdentityServerProject.Services.Clients;
 using IdentityServerProject.Services.Validation;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Client = Duende.IdentityServer.Models.Client;
 using IdentityResource = Duende.IdentityServer.Models.IdentityResource;
 
@@ -674,6 +678,63 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
             Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
             Assert.True(result.Errors.TryGetValue("AllowedScopes", out string[]? scopeErrors));
             Assert.Contains("The required 'openid' identity resource is not configured.", scopeErrors!);
+        });
+    }
+
+    [Fact]
+    public async Task CreateAndCloneClientAsync_UsesInjectedTimeProviderForInitialSecretCreatedTimestamp()
+    {
+        await SeedIdentityScopesAsync();
+        string tag = Guid.NewGuid().ToString("N");
+        string createdClientId = $"time-create-{tag}";
+        string clonedClientId = $"time-clone-{tag}";
+        var createdAt = new DateTimeOffset(2026, 11, 2, 8, 15, 0, TimeSpan.Zero);
+        var fakeTime = new FakeTimeProvider(createdAt);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
+            var service = new ClientCreateService(
+                db,
+                sp.GetRequiredService<IAuditWriter>(),
+                sp.GetRequiredService<IClientConfigurationValidator>(),
+                sp.GetRequiredService<IConfigurationStoreCacheInvalidator>(),
+                fakeTime);
+
+            ClientCreateResult createResult = await service.CreateClientAsync(new ClientCreateInputModel
+            {
+                ClientId = createdClientId,
+                ClientName = "Time Create Client",
+                SelectedPreset = "web",
+                RequirePkce = true,
+                RequireClientSecret = true,
+                GrantTypes = new List<string> { "authorization_code" },
+                RedirectUris = new List<string> { "https://localhost:5001/signin-oidc" },
+                AllowedScopes = new List<string> { "openid", "profile" }
+            });
+            Assert.True(createResult.Success);
+
+            fakeTime.Advance(TimeSpan.FromHours(3));
+            DateTimeOffset clonedAt = fakeTime.GetUtcNow();
+
+            ClientCreateResult cloneResult = await service.CloneClientAsync(createdClientId, new ClientCreateInputModel
+            {
+                ClientId = clonedClientId,
+                ClientName = "Time Clone Client"
+            });
+            Assert.True(cloneResult.Success);
+
+            Duende.IdentityServer.EntityFramework.Entities.Client createdEntity = await db.Clients
+                .AsNoTracking()
+                .Include(c => c.ClientSecrets)
+                .SingleAsync(c => c.ClientId == createdClientId);
+            Duende.IdentityServer.EntityFramework.Entities.Client clonedEntity = await db.Clients
+                .AsNoTracking()
+                .Include(c => c.ClientSecrets)
+                .SingleAsync(c => c.ClientId == clonedClientId);
+
+            Assert.Equal(createdAt.UtcDateTime, Assert.Single(createdEntity.ClientSecrets).Created);
+            Assert.Equal(clonedAt.UtcDateTime, Assert.Single(clonedEntity.ClientSecrets).Created);
         });
     }
 }

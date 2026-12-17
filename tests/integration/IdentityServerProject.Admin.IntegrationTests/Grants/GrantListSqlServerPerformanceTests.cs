@@ -204,7 +204,7 @@ public sealed class GrantListSqlServerPerformanceTests(
         await using var operationalDb = new PersistedGrantDbContext(operationalOptions);
         await using var configurationDb = new ConfigurationDbContext(configurationOptions);
 
-        var service = new GrantListService(operationalDb, configurationDb, NoOpAuditWriter.Instance);
+        var service = new GrantListService(operationalDb, configurationDb, NoOpAuditWriter.Instance, TimeProvider.System);
 
         var stopwatch = Stopwatch.StartNew();
         ListResult<GrantListItem> result = await service.GetGrantsAsync(

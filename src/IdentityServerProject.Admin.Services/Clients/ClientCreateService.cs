@@ -17,7 +17,8 @@ public partial class ClientCreateService(
     ConfigurationDbContext configurationDbContext,
     IAuditWriter auditWriter,
     IClientConfigurationValidator clientConfigurationValidator,
-    IConfigurationStoreCacheInvalidator cacheInvalidator) : IClientCreateService
+    IConfigurationStoreCacheInvalidator cacheInvalidator,
+    TimeProvider timeProvider) : IClientCreateService
 {
     public const string PresetPropertyKey = "admin:preset";
     private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.Client);
@@ -26,6 +27,7 @@ public partial class ClientCreateService(
     private readonly IClientConfigurationValidator _clientConfigurationValidator = clientConfigurationValidator;
 
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     public async Task<List<string>> GetAvailableScopesAsync(CancellationToken cancellationToken = default)
     {
@@ -171,7 +173,7 @@ public partial class ClientCreateService(
                 Description = "Initial client secret (cloned)",
                 Value = plaintextSecret.Sha256(),
                 Type = SecretType.SharedSecret.ToSecretTypeValue(),
-                Created = DateTime.UtcNow
+                Created = _timeProvider.GetUtcNow().UtcDateTime
             });
         }
 
@@ -345,7 +347,7 @@ public partial class ClientCreateService(
                 Description = "Initial client secret",
                 Value = plaintextSecret.Sha256(),
                 Type = SecretType.SharedSecret.ToSecretTypeValue(),
-                Created = DateTime.UtcNow
+                Created = _timeProvider.GetUtcNow().UtcDateTime
             });
         }
 

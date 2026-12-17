@@ -2,10 +2,12 @@ using System.Security.Claims;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Data;
 using IdentityServerProject.Data.Adapters;
+using IdentityServerProject.Services;
 using IdentityServerProject.Services.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Users;
@@ -52,7 +54,8 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             var store = new EfIdentityUserAdministrationStore(
                 sp.GetRequiredService<ApplicationDbContext>(),
                 userManager.Object,
-                sp.GetRequiredService<RoleManager<IdentityRole>>());
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
 
             UserUnlockOutcome outcome = await store.UnlockUserAsync(UserId.Create(user.Id));
 
@@ -82,7 +85,8 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             var store = new EfIdentityUserAdministrationStore(
                 sp.GetRequiredService<ApplicationDbContext>(),
                 userManager.Object,
-                sp.GetRequiredService<RoleManager<IdentityRole>>());
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
 
             UserUnlockOutcome outcome = await store.UnlockUserAsync(UserId.Create(user.Id));
 
@@ -102,12 +106,64 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             var store = new EfIdentityUserAdministrationStore(
                 sp.GetRequiredService<ApplicationDbContext>(),
                 userManager.Object,
-                sp.GetRequiredService<RoleManager<IdentityRole>>());
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
 
             UserUnlockOutcome outcome = await store.UnlockUserAsync(UserId.Create("missing-user"));
 
             Assert.Equal(UserUnlockStatus.NotFound, outcome.Result.Status);
             Assert.Equal("missing-user", outcome.TargetName);
+        });
+    }
+
+    [Fact]
+    public async Task LockoutEvaluation_UsesInjectedTimeProviderForGetUsersAndFindUserDetails()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        var start = new DateTimeOffset(2026, 10, 15, 14, 0, 0, TimeSpan.Zero);
+        DateTimeOffset lockoutEnd = start.AddMinutes(10);
+        var fakeTime = new FakeTimeProvider(start);
+
+        ApplicationUser user = MakeUser(tag, "lockout-boundary");
+        user.LockoutEnd = lockoutEnd;
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            IdentityResult createResult = await userManager.CreateAsync(user, "P@ssw0rd123456!");
+            Assert.True(createResult.Succeeded);
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var store = new EfIdentityUserAdministrationStore(
+                sp.GetRequiredService<ApplicationDbContext>(),
+                sp.GetRequiredService<UserManager<ApplicationUser>>(),
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                fakeTime);
+
+            // Before lockoutEnd: locked out
+            ListResult<UserListItem> listBefore =
+                await store.GetUsersAsync(new ListQuery(user.UserName, Pagination.From(1, 10)));
+            UserListItem listedBefore = Assert.Single(listBefore.Items);
+            Assert.True(listedBefore.IsLockedOut);
+            Assert.Equal(lockoutEnd, listedBefore.LockoutEnd);
+
+            UserAccountDetails? detailsBefore = await store.FindUserDetailsAsync(UserId.Create(user.Id));
+            Assert.NotNull(detailsBefore);
+            Assert.True(detailsBefore!.IsLockedOut);
+
+            // Advance to exact lockoutEnd boundary: no longer locked out (strict > comparison)
+            fakeTime.Advance(TimeSpan.FromMinutes(10));
+
+            ListResult<UserListItem> listAtBoundary =
+                await store.GetUsersAsync(new ListQuery(user.UserName, Pagination.From(1, 10)));
+            UserListItem listedAtBoundary = Assert.Single(listAtBoundary.Items);
+            Assert.False(listedAtBoundary.IsLockedOut);
+
+            UserAccountDetails? detailsAtBoundary = await store.FindUserDetailsAsync(UserId.Create(user.Id));
+            Assert.NotNull(detailsAtBoundary);
+            Assert.False(detailsAtBoundary!.IsLockedOut);
         });
     }
 
@@ -136,7 +192,8 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
                     new IdentityError { Description = "Constraint violated." });
             });
 
-            var store = new EfIdentityUserAdministrationStore(dbContext, userManager.Object, roleManager);
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext, userManager.Object, roleManager, sp.GetRequiredService<TimeProvider>());
             RoleAdditionOutcome outcome = await store.AddRoleAsync(UserId.Create(user.Id), roleName);
 
             Assert.Equal(RoleAdditionStatus.ValidationFailed, outcome.Status);
@@ -173,7 +230,8 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             userManager.Setup(m => m.UpdateSecurityStampAsync(user)).ReturnsAsync(
                 IdentityResult.Failed(new IdentityError { Description = "Security stamp update failed." }));
 
-            var store = new EfIdentityUserAdministrationStore(dbContext, userManager.Object, roleManager);
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext, userManager.Object, roleManager, sp.GetRequiredService<TimeProvider>());
             RoleAdditionOutcome outcome = await store.AddRoleAsync(UserId.Create(user.Id), roleName);
 
             Assert.Equal(RoleAdditionStatus.ValidationFailed, outcome.Status);
@@ -205,7 +263,10 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             });
 
             var store = new EfIdentityUserAdministrationStore(
-                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+                dbContext,
+                userManager.Object,
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
 
             ClaimMutationOutcome outcome =
                 await store.AddClaimAsync(UserId.Create(user.Id), new UserClaim("department", "sales"));
@@ -238,7 +299,10 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             });
 
             var store = new EfIdentityUserAdministrationStore(
-                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+                dbContext,
+                userManager.Object,
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
 
             ClaimMutationOutcome outcome =
                 await store.RemoveClaimAsync(UserId.Create(user.Id), new UserClaim("department", "sales"));
@@ -274,7 +338,10 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             });
 
             var store = new EfIdentityUserAdministrationStore(
-                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+                dbContext,
+                userManager.Object,
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
 
             PasswordResetOutcome outcome = await store.ResetPasswordAsync(UserId.Create(user.Id), "Weak1!");
 
@@ -305,7 +372,10 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             });
 
             var store = new EfIdentityUserAdministrationStore(
-                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+                dbContext,
+                userManager.Object,
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
 
             UserSuspendOutcome outcome = await store.SuspendUserAsync(
                 new UserActionContext(UserId.Create(user.Id), UserId.Create("other-admin")));
@@ -329,7 +399,10 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
         {
             ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
             var store = new EfIdentityUserAdministrationStore(
-                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+                dbContext,
+                userManager.Object,
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
 
             UserSuspendOutcome outcome = await store.SuspendUserAsync(
                 new UserActionContext(UserId.Create(user.Id), UserId.Create(user.Id)));
@@ -362,7 +435,10 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             });
 
             var store = new EfIdentityUserAdministrationStore(
-                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+                dbContext,
+                userManager.Object,
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
 
             UserDeleteOutcome outcome = await store.DeleteUserAsync(
                 new UserActionContext(UserId.Create(user.Id), UserId.Create("other-admin")));
@@ -386,7 +462,10 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
         {
             ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
             var store = new EfIdentityUserAdministrationStore(
-                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+                dbContext,
+                userManager.Object,
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
 
             UserDeleteOutcome outcome = await store.DeleteUserAsync(
                 new UserActionContext(UserId.Create(user.Id), UserId.Create(user.Id)));
@@ -409,7 +488,10 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
         {
             ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
             var store = new EfIdentityUserAdministrationStore(
-                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+                dbContext,
+                userManager.Object,
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
 
             SecurityStampRotationOutcome outcome = await store.RotateSecurityStampAsync(
                 new UserActionContext(UserId.Create(user.Id), UserId.Create(user.Id)));
@@ -440,7 +522,10 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             });
 
             var store = new EfIdentityUserAdministrationStore(
-                dbContext, userManager.Object, sp.GetRequiredService<RoleManager<IdentityRole>>());
+                dbContext,
+                userManager.Object,
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
 
             InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 store.RotateSecurityStampAsync(
@@ -480,7 +565,8 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
                     new IdentityError { Description = "Store error." });
             });
 
-            var store = new EfIdentityUserAdministrationStore(dbContext, userManager.Object, roleManager);
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext, userManager.Object, roleManager, sp.GetRequiredService<TimeProvider>());
             RoleRemovalOutcome outcome = await store.RemoveRoleAsync(
                 UserId.Create(user.Id),
                 roleName,
@@ -516,7 +602,8 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
             userManager.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
 
-            var store = new EfIdentityUserAdministrationStore(dbContext, userManager.Object, roleManager);
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext, userManager.Object, roleManager, sp.GetRequiredService<TimeProvider>());
             RoleRemovalOutcome outcome = await store.RemoveRoleAsync(
                 UserId.Create(user.Id),
                 protectedRoleName,
