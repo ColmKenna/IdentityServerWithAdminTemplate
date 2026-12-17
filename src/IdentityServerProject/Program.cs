@@ -261,9 +261,7 @@ await DevelopmentSeeder.SeedIfDevelopmentAsync(app.Environment, async () =>
     using IServiceScope scope = app.Services.CreateScope();
     IServiceProvider services = scope.ServiceProvider;
 
-    ApplicationDbContext identityDb = services.GetRequiredService<ApplicationDbContext>();
     ConfigurationDbContext configDb = scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>();
-    PersistedGrantDbContext operationalDb = scope.ServiceProvider.GetRequiredService<PersistedGrantDbContext>();
 
     UserManager<ApplicationUser> userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
     RoleManager<IdentityRole> roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
@@ -297,9 +295,7 @@ await DevelopmentSeeder.SeedIfDevelopmentAsync(app.Environment, async () =>
             TokenLifetimes.Default.AuthorizationCodeLifetimeSeconds));
 
     await SeedData.SeedAsync(
-        identityDb,
         configDb,
-        operationalDb,
         userManager,
         roleManager,
         seedClients,
