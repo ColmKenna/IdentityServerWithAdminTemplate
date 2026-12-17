@@ -34,24 +34,7 @@ public partial class UserDetailsService
             if (rotation.Status == SecurityStampRotationStatus.SelfActionBlocked)
                 return await DenyRevokeAccessSelfActionAsync(userId, targetName, cancellationToken);
 
-            IExecutionStrategy grantStrategy = _persistedGrantDbContext.Database.CreateExecutionStrategy();
-            await grantStrategy.ExecuteAsync(async () =>
-            {
-                _persistedGrantDbContext.ChangeTracker.Clear();
-                await using IDbContextTransaction transaction =
-                    await _persistedGrantDbContext.Database.BeginTransactionAsync(cancellationToken);
-                clientIds = await _persistedGrantDbContext.PersistedGrants
-                    .Where(g => g.SubjectId == userId && g.ClientId != null && g.ClientId != "")
-                    .Select(g => g.ClientId!)
-                    .Distinct()
-                    .ToListAsync(cancellationToken);
-
-                revokedCount = await _persistedGrantDbContext.PersistedGrants
-                    .Where(g => g.SubjectId == userId)
-                    .ExecuteDeleteAsync(cancellationToken);
-
-                await transaction.CommitAsync(cancellationToken);
-            });
+            (revokedCount, clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                     AuditCategory.User, AuditAction.RevokeUserAccess, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
@@ -67,7 +50,52 @@ public partial class UserDetailsService
 
         // External I/O is deliberately outside both database transactions. A failed client
         // notification cannot roll back the committed security-stamp rotation or grant deletion.
-        string? warningMessage = null;
+        string? warningMessage = await SendBackChannelLogoutNotificationsAsync(
+            userId,
+            targetName,
+            clientIds,
+            "Access was revoked locally, but one or more clients could not be notified.",
+            cancellationToken);
+
+        return UserAccessRevokeResult.Succeeded(revokedCount, warningMessage);
+    }
+
+    private async Task<(int RevokedCount, List<string> ClientIds)> DeletePersistedGrantsAsync(
+        UserId userId,
+        CancellationToken cancellationToken)
+    {
+        int revokedCount = 0;
+        var clientIds = new List<string>();
+
+        IExecutionStrategy grantStrategy = _persistedGrantDbContext.Database.CreateExecutionStrategy();
+        await grantStrategy.ExecuteAsync(async () =>
+        {
+            _persistedGrantDbContext.ChangeTracker.Clear();
+            await using IDbContextTransaction transaction =
+                await _persistedGrantDbContext.Database.BeginTransactionAsync(cancellationToken);
+            clientIds = await _persistedGrantDbContext.PersistedGrants
+                .Where(g => g.SubjectId == userId && g.ClientId != null && g.ClientId != "")
+                .Select(g => g.ClientId!)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+
+            revokedCount = await _persistedGrantDbContext.PersistedGrants
+                .Where(g => g.SubjectId == userId)
+                .ExecuteDeleteAsync(cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
+        });
+
+        return (revokedCount, clientIds);
+    }
+
+    private async Task<string?> SendBackChannelLogoutNotificationsAsync(
+        UserId userId,
+        string targetName,
+        IReadOnlyCollection<string> clientIds,
+        string failureWarningMessage,
+        CancellationToken cancellationToken)
+    {
         try
         {
             await _backChannelLogoutService.SendLogoutNotificationsAsync(new LogoutNotificationContext
@@ -75,6 +103,7 @@ public partial class UserDetailsService
                 SubjectId = userId,
                 ClientIds = clientIds
             }, cancellationToken);
+            return null;
         }
         catch (Exception ex)
         {
@@ -82,10 +111,8 @@ public partial class UserDetailsService
                 AuditCategory.User, AuditAction.SendBackChannelLogout, AuditOutcome.Failed,
                 AuditReasonCode.NotificationFailure, userId, targetName,
                 Details: $"Back-channel logout notification failed ({ex.GetType().Name})"), cancellationToken);
-            warningMessage = "Access was revoked locally, but one or more clients could not be notified.";
+            return failureWarningMessage;
         }
-
-        return UserAccessRevokeResult.Succeeded(revokedCount, warningMessage);
     }
 
     private async Task<UserAccessRevokeResult> DenyRevokeAccessUserNotFoundAsync(UserId userId, CancellationToken cancellationToken)

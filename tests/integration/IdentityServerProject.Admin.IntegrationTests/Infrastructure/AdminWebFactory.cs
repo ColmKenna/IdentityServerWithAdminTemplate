@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Options;
+using Duende.IdentityServer.Services;
 using IdentityServerProject.Data;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
@@ -15,6 +16,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -27,6 +29,7 @@ public class AdminWebFactory : WebApplicationFactory<Program>
     private SqliteConnection _connection = default!;
     public ConfigurationDbCommandCounter ConfigurationCommands { get; } = new();
     public ConfigurationDbCommandCounter PersistedGrantCommands { get; } = new();
+    public RecordingBackChannelLogoutService BackChannelLogout { get; } = new();
 
     static AdminWebFactory()
     {
@@ -105,6 +108,9 @@ public class AdminWebFactory : WebApplicationFactory<Program>
 
             // Isolate test Data Protection
             services.AddDataProtection().UseEphemeralDataProtectionProvider();
+
+            services.RemoveAll<IBackChannelLogoutService>();
+            services.AddSingleton<IBackChannelLogoutService>(BackChannelLogout);
 
             // Add test authentication handler
             services.AddAuthentication(options =>

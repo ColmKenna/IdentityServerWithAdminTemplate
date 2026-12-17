@@ -1,13 +1,17 @@
 using System.Security.Claims;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
+using Duende.IdentityServer.Models;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
 using IdentityServerProject.Data;
+using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.Users;
 using IdentityServerProject.Services.Validation;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using PersistedGrant = Duende.IdentityServer.EntityFramework.Entities.PersistedGrant;
 using UserClaim = IdentityServerProject.Services.Users.UserClaim;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Users;
@@ -636,6 +640,228 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
             Assert.Equal("Password is required.", result.ErrorMessage);
             Assert.True(await userManager.CheckPasswordAsync(user, "Password123!"));
         });
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_ValidPassword_RevokesPersistedGrantsAndSendsBackChannelLogout()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string targetUserId = string.Empty;
+        string otherUserId = string.Empty;
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser targetUser = await CreateUserAsync(userManager, tag, "reset-grants-target");
+            ApplicationUser otherUser = await CreateUserAsync(userManager, tag, "reset-grants-other");
+            targetUserId = targetUser.Id;
+            otherUserId = otherUser.Id;
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            grantDb.PersistedGrants.AddRange(
+                new PersistedGrant
+                {
+                    Key = $"{tag}-target-refresh-1",
+                    Type = "refresh_token",
+                    ClientId = $"{tag}-web-client",
+                    SubjectId = targetUser.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(30),
+                    Data = "{}"
+                },
+                new PersistedGrant
+                {
+                    Key = $"{tag}-target-refresh-2",
+                    Type = "refresh_token",
+                    ClientId = $"{tag}-mobile-client",
+                    SubjectId = targetUser.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(90),
+                    Data = "{}"
+                },
+                new PersistedGrant
+                {
+                    Key = $"{tag}-target-reference-3",
+                    Type = "reference_token",
+                    ClientId = $"{tag}-web-client",
+                    SubjectId = targetUser.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddHours(1),
+                    Data = "{}"
+                },
+                new PersistedGrant
+                {
+                    Key = $"{tag}-other-refresh-1",
+                    Type = "refresh_token",
+                    ClientId = $"{tag}-web-client",
+                    SubjectId = otherUser.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(30),
+                    Data = "{}"
+                });
+            await grantDb.SaveChangesAsync();
+
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+            PasswordResetResult result =
+                await service.ResetPasswordAsync(UserId.Create(targetUser.Id), "NewPassword123!");
+
+            Assert.True(result.Success, result.ErrorMessage);
+            Assert.Null(result.WarningMessage);
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            Assert.Empty(grantDb.PersistedGrants.Where(g => g.SubjectId == targetUserId));
+            Assert.Single(grantDb.PersistedGrants.Where(g => g.SubjectId == otherUserId));
+        });
+
+        LogoutNotificationContext notification = Assert.Single(
+            _factory.BackChannelLogout.Calls, c => c.SubjectId == targetUserId);
+        Assert.Equal(
+            [$"{tag}-mobile-client", $"{tag}-web-client"],
+            notification.ClientIds.OrderBy(id => id, StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_ValidationFailed_LeavesPersistedGrantsUntouchedAndSkipsBackChannelLogout()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string userId = string.Empty;
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser user = await CreateUserAsync(userManager, tag, "reset-invalid-pw");
+            userId = user.Id;
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            grantDb.PersistedGrants.Add(new PersistedGrant
+            {
+                Key = $"{tag}-keep-grant",
+                Type = "refresh_token",
+                ClientId = $"{tag}-client",
+                SubjectId = user.Id,
+                CreationTime = DateTime.UtcNow,
+                Expiration = DateTime.UtcNow.AddDays(30),
+                Data = "{}"
+            });
+            await grantDb.SaveChangesAsync();
+
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+
+            PasswordResetResult blankResult = await service.ResetPasswordAsync(UserId.Create(user.Id), "   ");
+            Assert.False(blankResult.Success);
+
+            PasswordResetResult weakResult = await service.ResetPasswordAsync(UserId.Create(user.Id), "short");
+            Assert.False(weakResult.Success);
+
+            Assert.Single(grantDb.PersistedGrants.Where(g => g.SubjectId == user.Id));
+        });
+
+        Assert.DoesNotContain(_factory.BackChannelLogout.Calls, c => c.SubjectId == userId);
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_BackChannelLogoutThrows_PreservesPasswordResetAndGrantDeletionAndAuditsFailure()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string userId = string.Empty;
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser user = await CreateUserAsync(userManager, tag, "reset-logout-throws");
+            userId = user.Id;
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            grantDb.PersistedGrants.Add(new PersistedGrant
+            {
+                Key = $"{tag}-throws-grant",
+                Type = "refresh_token",
+                ClientId = $"{tag}-client",
+                SubjectId = user.Id,
+                CreationTime = DateTime.UtcNow,
+                Expiration = DateTime.UtcNow.AddDays(30),
+                Data = "{}"
+            });
+            await grantDb.SaveChangesAsync();
+        });
+
+        _factory.BackChannelLogout.OnSendAsync = (ctx, _) =>
+        {
+            if (ctx.SubjectId == userId)
+                throw new InvalidOperationException("Simulated back-channel logout failure.");
+            return Task.CompletedTask;
+        };
+
+        try
+        {
+            await _factory.RunInScopeAsync(async sp =>
+            {
+                IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+                PasswordResetResult result =
+                    await service.ResetPasswordAsync(UserId.Create(userId), "NewPassword123!");
+
+                Assert.True(result.Success, result.ErrorMessage);
+                Assert.False(string.IsNullOrWhiteSpace(result.WarningMessage));
+            });
+        }
+        finally
+        {
+            _factory.BackChannelLogout.OnSendAsync = null;
+        }
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser? user = await userManager.FindByIdAsync(userId);
+            Assert.NotNull(user);
+            Assert.False(await userManager.CheckPasswordAsync(user!, "Password123!"));
+            Assert.True(await userManager.CheckPasswordAsync(user, "NewPassword123!"));
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            Assert.Empty(grantDb.PersistedGrants.Where(g => g.SubjectId == userId));
+
+            ApplicationDbContext appDb = sp.GetRequiredService<ApplicationDbContext>();
+            List<AuditLogEntry> audits = await appDb.AuditLogEntries
+                .AsNoTracking()
+                .Where(a => a.TargetId == userId
+                            && (a.Action == AuditAction.ResetPassword ||
+                                a.Action == AuditAction.SendBackChannelLogout))
+                .ToListAsync();
+
+            Assert.Single(audits, a => a.Action == AuditAction.ResetPassword
+                                       && a.Outcome == AuditOutcome.Succeeded);
+            Assert.Single(audits, a => a.Action == AuditAction.SendBackChannelLogout
+                                       && a.Outcome == AuditOutcome.Failed
+                                       && a.ReasonCode == AuditReasonCode.NotificationFailure);
+        });
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_ZeroPersistedGrants_SucceedsWithoutWarning()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string userId = string.Empty;
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser user = await CreateUserAsync(userManager, tag, "reset-no-grants");
+            userId = user.Id;
+
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+            PasswordResetResult result =
+                await service.ResetPasswordAsync(UserId.Create(user.Id), "NewPassword123!");
+
+            Assert.True(result.Success, result.ErrorMessage);
+            Assert.Null(result.WarningMessage);
+        });
+
+        LogoutNotificationContext notification = Assert.Single(
+            _factory.BackChannelLogout.Calls, c => c.SubjectId == userId);
+        Assert.Empty(notification.ClientIds);
     }
 
     [Fact]

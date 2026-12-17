@@ -40,7 +40,18 @@ public partial class UserDetailsService
             userId, outcome.TargetName,
             Details: "Password was reset by administrator"), cancellationToken);
 
-        return PasswordResetResult.Succeeded();
+        (_, List<string> clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
+
+        // External I/O is deliberately outside both database transactions. A failed client
+        // notification cannot roll back the committed password reset or grant deletion.
+        string? warningMessage = await SendBackChannelLogoutNotificationsAsync(
+            userId,
+            outcome.TargetName,
+            clientIds,
+            "Password was reset and access was revoked locally, but one or more clients could not be notified.",
+            cancellationToken);
+
+        return PasswordResetResult.Succeeded(warningMessage);
     }
 
     private async Task<PasswordResetResult> DenyPasswordRequiredAsync(UserId userId, CancellationToken cancellationToken)
