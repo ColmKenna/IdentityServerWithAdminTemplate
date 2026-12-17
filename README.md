@@ -412,9 +412,13 @@ Front-end component tests for the admin console pages are run separately with No
 
 ```pwsh
 cd src/IdentityServerProject
-npm install
+npm ci
 npm run test:admin-ui
 ```
+
+The admin app serves the checked-in tab and responsive table components from `wwwroot/lib`.
+Both contain local accessibility fixes. When upgrading either component, review the patches
+listed in its header and run `npm run test:admin-ui` before committing the replacement.
 
 ---
 

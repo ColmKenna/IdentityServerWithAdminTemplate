@@ -13,7 +13,6 @@ function initializeAdminPage() {
     initializeDialogCloseButtons();
     initializeDialogFocusReturn();
     initializeCopyButtons();
-    initializeEditorTabs();
 }
 
 function initializeSidebar() {
@@ -360,72 +359,4 @@ function copySecretToClipboard() {
             }, 2000);
         }
     });
-}
-
-function initializeEditorTabs() {
-    const tabElements = document.querySelectorAll('.client-editor-tabs, .api-resource-editor-tabs, .user-details-tabs');
-
-    if (tabElements.length === 0 || !window.customElements) {
-        return;
-    }
-
-    window.customElements.whenDefined('ck-tabs').then(() => {
-        tabElements.forEach(tabElement => {
-            const shadowRoot = tabElement.shadowRoot;
-            if (!shadowRoot) {
-                return;
-            }
-
-            if (!shadowRoot.querySelector('[data-panel-height-fix]')) {
-                const style = document.createElement('style');
-                style.dataset.panelHeightFix = '';
-                style.textContent = '.panel[style*="display: none"] { display: block !important; position: absolute !important; visibility: hidden !important; pointer-events: none !important; }';
-                shadowRoot.appendChild(style);
-            }
-
-            equalizeTabHeights(tabElement);
-        });
-
-        let resizeTimeout;
-        window.addEventListener('resize', () => {
-            clearTimeout(resizeTimeout);
-            resizeTimeout = setTimeout(() => tabElements.forEach(equalizeTabHeights), 150);
-        });
-    });
-}
-
-function equalizeTabHeights(tabElement) {
-    const panels = tabElement.shadowRoot?.querySelectorAll('.panel');
-    if (!panels || panels.length < 2) {
-        return;
-    }
-
-    panels.forEach(panel => panel.style.removeProperty('min-height'));
-
-    const panelHeights = Array.from(panels, panel => {
-        const originalStyle = panel.getAttribute('style');
-        const isHidden = getComputedStyle(panel).display === 'none';
-
-        if (isHidden) {
-            panel.style.setProperty('display', 'block', 'important');
-            panel.style.setProperty('position', 'absolute', 'important');
-            panel.style.setProperty('visibility', 'hidden', 'important');
-            panel.style.setProperty('pointer-events', 'none', 'important');
-        }
-
-        const height = panel.scrollHeight;
-
-        if (isHidden) {
-            if (originalStyle === null) {
-                panel.removeAttribute('style');
-            } else {
-                panel.setAttribute('style', originalStyle);
-            }
-        }
-
-        return height;
-    });
-
-    const maximumHeight = Math.max(...panelHeights);
-    panels.forEach(panel => panel.style.setProperty('min-height', `${maximumHeight}px`, 'important'));
 }

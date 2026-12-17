@@ -1,4 +1,13 @@
 /**
+ * LOCAL ACCESSIBILITY PATCH (WCAG 2.2 SC 1.3.1, 4.1.2, 1.4.4, 1.4.10):
+ * This vendored copy of @colmkenna/ck-tabs has been patched locally to:
+ *  1. Add role="tablist" to .tab-headings and forward host aria-label / aria-labelledby.
+ *  2. Implement roving tabindex (0 on active tab, -1 on inactive tabs) in render() and setActiveTab().
+ *  3. Replace fixed 450px panel height and hidden overflow with flexible auto height and visible overflow,
+ *     and allow .tab-headings to wrap cleanly at 320px width and 200% zoom.
+ * Based on @colmkenna/ck-tabs 1.0.4. Preserve these changes when updating the vendored file.
+ */
+/**
  * Individual tab element that holds tab content and label
  */
 class CKTab extends HTMLElement {
@@ -42,6 +51,9 @@ class CKTab extends HTMLElement {
  * Container element that manages tab state and presentation
  */
 class CKTabs extends HTMLElement {
+    static get observedAttributes() {
+        return ['aria-label', 'aria-labelledby'];
+    }
     constructor() {
         super();
         this.currentActiveIndex = 0;
@@ -51,15 +63,58 @@ class CKTabs extends HTMLElement {
         this.render();
         this.setupEventListeners();
     }
+    attributeChangedCallback() {
+        this.syncTablistLabel();
+    }
+    /**
+     * LOCAL ACCESSIBILITY PATCH: Forwards host aria-label or resolves host aria-labelledby
+     * onto the Shadow DOM role="tablist" container (IDs do not cross Shadow DOM boundaries).
+     */
+    syncTablistLabel() {
+        if (!this.shadow)
+            return;
+        const tablist = this.shadow.querySelector('.tab-headings');
+        if (!tablist)
+            return;
+        const ariaLabel = this.getAttribute('aria-label');
+        const ariaLabelledBy = this.getAttribute('aria-labelledby');
+        if (ariaLabel && ariaLabel.trim()) {
+            tablist.setAttribute('aria-label', ariaLabel.trim());
+            tablist.removeAttribute('aria-labelledby');
+            return;
+        }
+        if (ariaLabelledBy && ariaLabelledBy.trim()) {
+            const root = this.getRootNode();
+            const ids = ariaLabelledBy.trim().split(/\s+/);
+            const resolvedText = ids
+                .map((id) => (root && typeof root.getElementById === 'function' ? root.getElementById(id) : document.getElementById(id)))
+                .filter(Boolean)
+                .map((el) => (el.textContent || '').trim())
+                .filter(Boolean)
+                .join(' ');
+            if (resolvedText) {
+                tablist.setAttribute('aria-label', resolvedText);
+                tablist.removeAttribute('aria-labelledby');
+            }
+            else {
+                tablist.setAttribute('aria-labelledby', ariaLabelledBy.trim());
+                tablist.removeAttribute('aria-label');
+            }
+            return;
+        }
+        tablist.removeAttribute('aria-label');
+        tablist.removeAttribute('aria-labelledby');
+    }
     /**
      * Creates and applies styles using Constructable Stylesheet Pattern with fallback
      */
     createStyles() {
         const cssText = `
+      /* LOCAL ACCESSIBILITY PATCH: Allow tabs to wrap cleanly at 320px and 200% zoom */
       .tab-headings {
         display: flex;
         flex-direction: row;
-        overflow-x: overlay;
+        flex-wrap: wrap;
         width: 100%;
         border-bottom: 1px solid var(--tab-border, #e0e0e0);
         background: var(--tab-bg, #ffffff);
@@ -112,12 +167,13 @@ class CKTabs extends HTMLElement {
         border-bottom: 3px solid var(--primary-color, #007bff);
       }
 
+      /* LOCAL ACCESSIBILITY PATCH: Flexible auto height & visible overflow (WCAG SC 1.4.4, 1.4.10) */
       .panel {
         display: none;
         background: var(--tab-content-bg, #ffffff);
         width: 100%;
-        height: 450px;
-        overflow: hidden;
+        height: auto;
+        overflow: visible;
         box-sizing: border-box;
       }
 
@@ -127,10 +183,9 @@ class CKTabs extends HTMLElement {
 
       .panel-content {
         width: 100%;
-        height: 100%;
+        height: auto;
         padding: 20px 30px 30px;
-        overflow-x: hidden;
-        overflow-y: auto;
+        overflow: visible;
         color: var(--tab-content-text, #333333);
         box-sizing: border-box;
       }
@@ -260,6 +315,7 @@ class CKTabs extends HTMLElement {
         data-index="${index}"
         role="tab"
         aria-selected="${index === activeIndex}"
+        tabindex="${index === activeIndex ? '0' : '-1'}"
         aria-controls="panel-${index}"
         id="tab-${index}"
         type="button"
@@ -285,9 +341,10 @@ class CKTabs extends HTMLElement {
             .join('');
         this.shadow.innerHTML = `
       ${styleElement}
-      <div class="tab-headings">${headingsHtml}</div>
+      <div class="tab-headings" role="tablist">${headingsHtml}</div>
       ${panelsHtml}
     `;
+        this.syncTablistLabel();
         // Assign slot names to tabs
         tabs.forEach((tab, index) => {
             tab.setAttribute('slot', `tab-${index}`);
@@ -352,10 +409,11 @@ class CKTabs extends HTMLElement {
         const headings = this.shadow.querySelectorAll('.tab-heading');
         const panels = this.shadow.querySelectorAll('.panel');
         const previousActiveIndex = this.currentActiveIndex;
-        // Remove active state from all elements
+        // Remove active state from all elements (LOCAL ACCESSIBILITY PATCH: roving tabindex)
         headings.forEach((h) => {
             h.classList.remove('active');
             h.setAttribute('aria-selected', 'false');
+            h.setAttribute('tabindex', '-1');
         });
         panels.forEach((p) => {
             p.classList.remove('active');
@@ -366,6 +424,7 @@ class CKTabs extends HTMLElement {
         if (headings[index]) {
             headings[index].classList.add('active');
             headings[index].setAttribute('aria-selected', 'true');
+            headings[index].setAttribute('tabindex', '0');
         }
         if (panels[index]) {
             panels[index].classList.add('active');
