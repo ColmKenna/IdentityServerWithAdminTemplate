@@ -33,8 +33,8 @@ public class BasicsModel(IClientOverviewService clientOverviewService) : PageMod
         if (string.IsNullOrWhiteSpace(Id))
             return NotFound();
 
-        ClientDetailsModel? client =
-            await _clientOverviewService.GetClientDetailsAsync(ClientId.Create(Id), cancellationToken);
+        ClientBasicsModel? client =
+            await _clientOverviewService.GetClientBasicsAsync(ClientId.Create(Id), cancellationToken);
         if (client is null)
             return NotFound();
 
@@ -52,8 +52,8 @@ public class BasicsModel(IClientOverviewService clientOverviewService) : PageMod
 
         if (!ModelState.IsValid)
         {
-            ClientDetailsModel? client =
-                await _clientOverviewService.GetClientDetailsAsync(ClientId.Create(Id), cancellationToken);
+            ClientBasicsModel? client =
+                await _clientOverviewService.GetClientBasicsAsync(ClientId.Create(Id), cancellationToken);
             if (client is null)
                 return NotFound();
             ClientIdDisplay = client.ClientId;
