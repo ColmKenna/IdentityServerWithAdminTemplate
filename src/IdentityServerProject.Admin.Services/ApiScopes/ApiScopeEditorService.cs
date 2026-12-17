@@ -13,6 +13,7 @@ public class ApiScopeEditorService(
     IAuditWriter auditWriter,
     IConfigurationStoreCacheInvalidator cacheInvalidator) : IApiScopeEditorService
 {
+    private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.ApiScope);
     private readonly IAuditWriter _auditWriter = auditWriter;
     private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
@@ -39,7 +40,7 @@ public class ApiScopeEditorService(
         string? displayName,
         string? description,
         CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.Create,
             name ?? string.Empty,
             displayName ?? name ?? string.Empty,
@@ -98,7 +99,7 @@ public class ApiScopeEditorService(
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(AuditAction.Create, name, displayName ?? name, ex, cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.Create, name, displayName ?? name, ex, cancellationToken);
             throw;
         }
     }
@@ -108,7 +109,7 @@ public class ApiScopeEditorService(
         string? displayName,
         CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, name, displayName ?? name,
+        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, name, displayName ?? name,
             "Scope name is required.", cancellationToken);
         return AdminMutationResult.ValidationFailure(string.Empty, "Scope name is required.");
     }
@@ -118,7 +119,7 @@ public class ApiScopeEditorService(
         string? displayName,
         CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, name, displayName ?? name,
+        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, name, displayName ?? name,
             "Scope name contains invalid characters. Spaces are not allowed.", cancellationToken);
         return AdminMutationResult.ValidationFailure(string.Empty,
             "Scope name contains invalid characters. Spaces are not allowed.");
@@ -133,7 +134,7 @@ public class ApiScopeEditorService(
         bool emphasize,
         bool showInDiscoveryDocument,
         CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.Update,
             name ?? string.Empty,
             displayName ?? name ?? string.Empty,
@@ -178,14 +179,14 @@ public class ApiScopeEditorService(
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(AuditAction.Update, name, displayName ?? name, ex, cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.Update, name, displayName ?? name, ex, cancellationToken);
             throw;
         }
     }
 
     public Task<bool> AddClaimAsync(ScopeName name, ClaimType claimType,
         CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.AddClaim,
             name.Value,
             name.Value,
@@ -217,7 +218,7 @@ public class ApiScopeEditorService(
             }
             catch (Exception ex)
             {
-                await AuditFailedAsync(AuditAction.AddClaim, name, name, ex, cancellationToken);
+                await _audit.AuditFailedAsync(AuditAction.AddClaim, name, name, ex, cancellationToken);
                 throw;
             }
 
@@ -226,14 +227,14 @@ public class ApiScopeEditorService(
 
     private async Task<bool> DenyInvalidClaimTypeAsync(string name, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, name, name,
+        await _audit.AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, name, name,
             "Claim type is required and must not exceed the maximum length.", cancellationToken);
         return false;
     }
 
     public Task<bool> RemoveClaimAsync(ScopeName name, ClaimType claimType,
         CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.RemoveClaim,
             name.Value,
             name.Value,
@@ -264,7 +265,7 @@ public class ApiScopeEditorService(
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(AuditAction.RemoveClaim, name, name, ex, cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.RemoveClaim, name, name, ex, cancellationToken);
             throw;
         }
     }
@@ -272,7 +273,7 @@ public class ApiScopeEditorService(
     private async Task<bool> DenyClaimNotFoundAsync(string name, ClaimType claimType,
         CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditAction.RemoveClaim, AuditReasonCode.NotFound, name, name,
+        await _audit.AuditDeniedAsync(AuditAction.RemoveClaim, AuditReasonCode.NotFound, name, name,
             $"API Scope '{name}' or claim '{claimType}' was not found.", cancellationToken);
         return false;
     }
@@ -304,50 +305,13 @@ public class ApiScopeEditorService(
         };
     }
 
-    private Task AuditDeniedAsync(AuditAction action, AuditReasonCode reasonCode, string targetId, string targetName,
-        string details, CancellationToken cancellationToken)
-        => _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.ApiScope, action, AuditOutcome.Denied, reasonCode,
-            targetId, targetName, Details: details), cancellationToken);
-
-    private async Task<T> ExecuteAuditedAsync<T>(
-        AuditAction action,
-        string targetId,
-        string targetName,
-        Func<Task<T>> operation,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await operation();
-        }
-        catch (Exception ex)
-        {
-            await AuditFailedAsync(action, targetId, targetName, ex, cancellationToken);
-            throw;
-        }
-    }
-
-    private async Task AuditFailedAsync(AuditAction action, string targetId, string targetName, Exception ex,
-        CancellationToken cancellationToken)
-    {
-        const string marker = "IdentityServerProject.Audit.ApiScope.Failed";
-        if (ex.Data.Contains(marker))
-            return;
-
-        ex.Data[marker] = true;
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.ApiScope, action, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-            targetId, targetName, Details: $"Unexpected error ({ex.GetType().Name})"), cancellationToken);
-    }
-
     private async Task<AdminMutationResult> DenyNameCollisionAsync(
         string name,
         string? displayName,
         string message,
         CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditAction.Create, AuditReasonCode.NameCollision, name, displayName ?? name,
+        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.NameCollision, name, displayName ?? name,
             message, cancellationToken);
         return AdminMutationResult.ConflictResult(string.Empty, message);
     }
@@ -355,7 +319,7 @@ public class ApiScopeEditorService(
     private async Task<bool> HandleScopeNotFoundAsync(AuditAction action, string name,
         CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(action, AuditReasonCode.NotFound, name, name,
+        await _audit.AuditDeniedAsync(action, AuditReasonCode.NotFound, name, name,
             $"API Scope '{name}' was not found.", cancellationToken);
         return false;
     }

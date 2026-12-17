@@ -27,6 +27,7 @@ public partial class ClientDetailsService(
 
     public const string DisabledAtPropertyKey = "admin:disabledAt";
     public const int MinimumDisabledDaysBeforeDelete = 90;
+    private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.Client);
     private readonly IAuditWriter _auditWriter = auditWriter;
     private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly IClientConfigurationValidator _clientConfigurationValidator = clientConfigurationValidator;
@@ -76,48 +77,5 @@ public partial class ClientDetailsService(
     {
         target.Clear();
         foreach (TValue value in values) target.Add(create(value));
-    }
-
-    private Task AuditDeniedAsync(AuditAction action, AuditReasonCode reasonCode, string targetId, string targetName,
-        string details, CancellationToken cancellationToken)
-        => _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.Client, action, AuditOutcome.Denied, reasonCode,
-            targetId, targetName, Details: details), cancellationToken);
-
-    private async Task<T> ExecuteAuditedAsync<T>(
-        AuditAction action,
-        string targetId,
-        string targetName,
-        Func<Task<T>> operation,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await operation();
-        }
-        catch (Exception ex)
-        {
-            await AuditFailedAsync(action, targetId, targetName, ex, cancellationToken);
-            throw;
-        }
-    }
-
-    private async Task AuditFailedAsync(AuditAction action, string targetId, string targetName, Exception ex,
-        CancellationToken cancellationToken)
-    {
-        // Precedence: the innermost catch that knows the client's name wins. This marker lets it
-        // claim the audit event so the outer ExecuteAuditedAsync wrapper - which only has the ID -
-        // does not overwrite a named entry with an unnamed one. The wrapper remains the fallback
-        // for exceptions thrown before the client is loaded. The per-operation catch blocks are
-        // therefore not redundant with the wrapper; removing them downgrades TargetName on every
-        // failure path.
-        const string marker = "IdentityServerProject.Audit.Client.Failed";
-        if (ex.Data.Contains(marker))
-            return;
-
-        ex.Data[marker] = true;
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.Client, action, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-            targetId, targetName, Details: $"Unexpected error ({ex.GetType().Name})"), cancellationToken);
     }
 }
