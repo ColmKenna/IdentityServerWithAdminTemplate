@@ -14,6 +14,12 @@ public interface IClientOverviewService
     Task<ClientDetailsModel?> GetClientDetailsAsync(ClientId clientId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    ///     Returns basic display fields (ClientId, ClientName, Description) for a client by its ClientId.
+    ///     Returns null if no matching client is found.
+    /// </summary>
+    Task<ClientBasicsModel?> GetClientBasicsAsync(ClientId clientId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     ///     Updates the basic configuration details (display name and description) of a client by its ClientId.
     ///     Returns true if the client was found and updated, false if not found.
     /// </summary>

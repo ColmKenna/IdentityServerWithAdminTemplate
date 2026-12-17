@@ -18,30 +18,55 @@ public partial class ClientDetailsService
         if (clientId.IsEmpty)
             return null;
 
-        Client? client = await _configurationDbContext.Clients
+        ClientDetailsRow? client = await _configurationDbContext.Clients
             .AsNoTracking()
             .AsSplitQuery()
-            .Include(c => c.AllowedGrantTypes)
-            .Include(c => c.RedirectUris)
-            .Include(c => c.AllowedCorsOrigins)
-            .Include(c => c.ClientSecrets)
-            .Include(c => c.AllowedScopes)
-            .Include(c => c.Properties)
-            .FirstOrDefaultAsync(c => c.ClientId == clientId.Value, cancellationToken);
+            .Where(c => c.ClientId == clientId.Value)
+            .Select(c => new ClientDetailsRow
+            {
+                ClientId = c.ClientId,
+                ClientName = c.ClientName,
+                Description = c.Description,
+                Enabled = c.Enabled,
+                RequirePkce = c.RequirePkce,
+                RequireClientSecret = c.RequireClientSecret,
+                RequireConsent = c.RequireConsent,
+                AllowOfflineAccess = c.AllowOfflineAccess,
+                AccessTokenLifetime = c.AccessTokenLifetime,
+                RedirectUrisCount = c.RedirectUris.Count(),
+                CorsOriginsCount = c.AllowedCorsOrigins.Count(),
+                SecretsCount = c.ClientSecrets.Count(),
+                AllowedScopesCount = c.AllowedScopes.Count(),
+                DisabledAtValue = c.Properties
+                    .Where(p => p.Key == DisabledAtPropertyKey)
+                    .Select(p => p.Value)
+                    .FirstOrDefault(),
+                AllowedGrantTypes = c.AllowedGrantTypes
+                    .OrderBy(g => g.Id)
+                    .Select(g => g.GrantType)
+                    .ToList(),
+                AllowedScopes = c.AllowedScopes
+                    .OrderBy(s => s.Id)
+                    .Select(s => s.Scope)
+                    .ToList()
+            })
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (client is null)
             return null;
 
-        var grantTypesList = client.AllowedGrantTypes.Select(g => g.GrantType).ToList();
-        string grantTypesString = grantTypesList.Count > 0 ? string.Join(", ", grantTypesList) : "None";
-        (bool canDelete, string? deleteBlockReason) = EvaluateDeleteEligibility(client, _timeProvider.GetUtcNow());
+        string grantTypesString = client.AllowedGrantTypes.Count > 0
+            ? string.Join(", ", client.AllowedGrantTypes)
+            : "None";
+        (bool canDelete, string? deleteBlockReason) =
+            EvaluateDeleteEligibility(client.Enabled, client.DisabledAtValue, _timeProvider.GetUtcNow());
 
         return new ClientDetailsModel
         {
             ClientId = ClientId.Create(client.ClientId),
             ClientName = string.IsNullOrWhiteSpace(client.ClientName) ? client.ClientId : client.ClientName,
             Description = client.Description,
-            ClientType = DeriveClientType(client),
+            ClientType = DeriveClientType(client.AllowedGrantTypes.FirstOrDefault()),
             Enabled = client.Enabled,
             RequirePkce = client.RequirePkce,
             RequireClientSecret = client.RequireClientSecret,
@@ -49,15 +74,60 @@ public partial class ClientDetailsService
             AllowOfflineAccess = client.AllowOfflineAccess,
             AccessTokenLifetime = TokenLifetime.FromSeconds(client.AccessTokenLifetime),
             AllowedGrantTypes = grantTypesString,
-            RedirectUrisCount = client.RedirectUris.Count,
-            CorsOriginsCount = client.AllowedCorsOrigins.Count,
-            SecretsCount = client.ClientSecrets.Count,
-            AllowedScopesCount = client.AllowedScopes.Count,
-            AllowedScopes = client.AllowedScopes.OrderBy(s => s.Id).Select(s => s.Scope).ToList(),
+            RedirectUrisCount = client.RedirectUrisCount,
+            CorsOriginsCount = client.CorsOriginsCount,
+            SecretsCount = client.SecretsCount,
+            AllowedScopesCount = client.AllowedScopesCount,
+            AllowedScopes = client.AllowedScopes,
             CanDelete = canDelete,
             DeleteBlockReason = deleteBlockReason
         };
     }
+
+    public async Task<ClientBasicsModel?> GetClientBasicsAsync(ClientId clientId,
+        CancellationToken cancellationToken = default)
+    {
+        if (clientId.IsEmpty)
+            return null;
+
+        ClientBasicsRow? client = await _configurationDbContext.Clients
+            .AsNoTracking()
+            .Where(c => c.ClientId == clientId.Value)
+            .Select(c => new ClientBasicsRow(c.ClientId, c.ClientName, c.Description))
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (client is null)
+            return null;
+
+        return new ClientBasicsModel
+        {
+            ClientId = ClientId.Create(client.ClientId),
+            ClientName = string.IsNullOrWhiteSpace(client.ClientName) ? client.ClientId : client.ClientName,
+            Description = client.Description
+        };
+    }
+
+    private sealed class ClientDetailsRow
+    {
+        public required string ClientId { get; init; }
+        public string? ClientName { get; init; }
+        public string? Description { get; init; }
+        public bool Enabled { get; init; }
+        public bool RequirePkce { get; init; }
+        public bool RequireClientSecret { get; init; }
+        public bool RequireConsent { get; init; }
+        public bool AllowOfflineAccess { get; init; }
+        public int AccessTokenLifetime { get; init; }
+        public int RedirectUrisCount { get; init; }
+        public int CorsOriginsCount { get; init; }
+        public int SecretsCount { get; init; }
+        public int AllowedScopesCount { get; init; }
+        public string? DisabledAtValue { get; init; }
+        public List<string> AllowedGrantTypes { get; init; } = [];
+        public List<string> AllowedScopes { get; init; } = [];
+    }
+
+    private sealed record ClientBasicsRow(string ClientId, string? ClientName, string? Description);
 
     public Task<bool> ToggleClientStatusAsync(ClientId clientId, CancellationToken cancellationToken = default) =>
         ExecuteAuditedAsync(

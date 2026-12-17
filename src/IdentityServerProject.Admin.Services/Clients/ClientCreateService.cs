@@ -502,7 +502,7 @@ public partial class ClientCreateService(
     {
         await AuditDeniedAsync(AuditReasonCode.NotFound, clientId ?? string.Empty, clientName ?? string.Empty,
             $"Source client '{sourceClientId}' was not found.", cancellationToken);
-        return ClientCreateResult.Failed("Source client not found.");
+        return ClientCreateResult.Failed("Source client not found.", AdminMutationStatus.NotFound);
     }
 
     private async Task<ClientCreateResult> DenyClientIdInUseAsync(string clientId, string clientName, CancellationToken cancellationToken)

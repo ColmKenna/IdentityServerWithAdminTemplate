@@ -77,6 +77,15 @@ public class ClientEditorTabsIntegrationTests : IDisposable
                 Enabled = true
             });
 
+        mock.Setup(s =>
+                s.GetClientBasicsAsync(Services.Clients.ClientId.Create(ClientId), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClientBasicsModel
+            {
+                ClientId = Services.Clients.ClientId.Create(ClientId),
+                ClientName = "Co-op Market Razor Client",
+                Description = "Storefront web client"
+            });
+
         mock.As<IClientAuthenticationService>().Setup(s =>
                 s.GetClientAuthenticationAsync(Services.Clients.ClientId.Create(ClientId),
                     It.IsAny<CancellationToken>()))

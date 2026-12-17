@@ -1,5 +1,6 @@
 using IdentityServerProject.Services.Clients;
 using IdentityServerProject.Services.SecretReveals;
+using IdentityServerProject.Services.Validation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -25,7 +26,7 @@ public class CloneModel(
         if (string.IsNullOrWhiteSpace(SourceClientId))
             return RedirectToPage("./Index");
 
-        ClientDetailsModel? sourceClient = await LoadSourceClientAsync(cancellationToken);
+        ClientBasicsModel? sourceClient = await LoadSourceClientAsync(cancellationToken);
         if (sourceClient is null)
             return NotFound();
 
@@ -41,19 +42,28 @@ public class CloneModel(
         if (string.IsNullOrWhiteSpace(SourceClientId))
             return RedirectToPage("./Index");
 
-        ClientDetailsModel? sourceClient = await LoadSourceClientAsync(cancellationToken);
-        if (sourceClient is null)
-            return NotFound();
-
         ModelState.Remove("Input.SelectedPreset");
 
         if (!ModelState.IsValid)
+        {
+            ClientBasicsModel? sourceClient = await LoadSourceClientAsync(cancellationToken);
+            if (sourceClient is null)
+                return NotFound();
+
             return Page();
+        }
 
         ClientCreateResult result =
             await _clientCreateService.CloneClientAsync(SourceClientId, Input, cancellationToken);
+        if (result.Status == AdminMutationStatus.NotFound)
+            return NotFound();
+
         if (!result.Success)
         {
+            ClientBasicsModel? sourceClient = await LoadSourceClientAsync(cancellationToken);
+            if (sourceClient is null)
+                return NotFound();
+
             AddErrorsToModelState(result.Errors);
 
             if (result.Errors.Count == 0)
@@ -73,12 +83,14 @@ public class CloneModel(
         return RedirectToPage("./Create", new { clientId = result.ClientId });
     }
 
-    private async Task<ClientDetailsModel?> LoadSourceClientAsync(CancellationToken cancellationToken)
+    private async Task<ClientBasicsModel?> LoadSourceClientAsync(CancellationToken cancellationToken)
     {
-        ClientDetailsModel? sourceClient =
-            await _clientOverviewService.GetClientDetailsAsync(ClientId.Create(SourceClientId), cancellationToken);
+        ClientBasicsModel? sourceClient =
+            await _clientOverviewService.GetClientBasicsAsync(ClientId.Create(SourceClientId), cancellationToken);
         if (sourceClient is not null)
-            SourceClientName = sourceClient.ClientName ?? SourceClientId;
+            SourceClientName = string.IsNullOrWhiteSpace(sourceClient.ClientName)
+                ? SourceClientId
+                : sourceClient.ClientName;
 
         return sourceClient;
     }

@@ -38,32 +38,19 @@ public class ClientsBasicsIntegrationTests : IDisposable
         });
     }
 
-    private static ClientDetailsModel SampleClientDetails(string id = "coop.market.razor") => new()
+    private static ClientBasicsModel SampleClientBasics(string id = "coop.market.razor") => new()
     {
         ClientId = ClientId.Create(id),
         ClientName = "Co-op Market Razor Client",
-        Description = "Original Description",
-        ClientType = "SPA with BFF",
-        Enabled = true,
-        RequirePkce = true,
-        RequireClientSecret = true,
-        RequireConsent = false,
-        AllowOfflineAccess = true,
-        AccessTokenLifetime = TokenLifetime.FromSeconds(300),
-        AllowedGrantTypes = "authorization_code",
-        RedirectUrisCount = 2,
-        CorsOriginsCount = 0,
-        SecretsCount = 1,
-        AllowedScopesCount = 3,
-        AllowedScopes = new List<string> { "openid", "profile", "coop.market.api" }
+        Description = "Original Description"
     };
 
-    private static IClientOverviewService MockService(ClientDetailsModel? details = null, bool updateSuccess = true)
+    private static IClientOverviewService MockService(ClientBasicsModel? basics = null, bool updateSuccess = true)
     {
         var mock = new Mock<IClientOverviewService>();
-        mock.Setup(s => s.GetClientDetailsAsync(It.IsAny<ClientId>(), It.IsAny<CancellationToken>()))
+        mock.Setup(s => s.GetClientBasicsAsync(It.IsAny<ClientId>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ClientId id, CancellationToken _) =>
-                id.Value == "non-existent" ? null : details ?? SampleClientDetails(id.Value));
+                id.Value == "non-existent" ? null : basics ?? SampleClientBasics(id.Value));
         mock.Setup(s => s.UpdateClientBasicsAsync(It.IsAny<ClientId>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(updateSuccess
@@ -100,8 +87,8 @@ public class ClientsBasicsIntegrationTests : IDisposable
     [Fact]
     public async Task Get_ExistingClient_Returns200OK_WithFormAndDisabledClientId()
     {
-        ClientDetailsModel details = SampleClientDetails("test-client");
-        IClientOverviewService service = MockService(details);
+        ClientBasicsModel basics = SampleClientBasics("test-client");
+        IClientOverviewService service = MockService(basics);
         HttpClient httpClient = CreateClient(service);
 
         HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Basics/test-client");
@@ -136,8 +123,8 @@ public class ClientsBasicsIntegrationTests : IDisposable
     public async Task Post_ValidUpdates_RedirectsToDetails()
     {
         var mock = new Mock<IClientOverviewService>();
-        mock.Setup(s => s.GetClientDetailsAsync(ClientId.Create("test-client"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SampleClientDetails("test-client"));
+        mock.Setup(s => s.GetClientBasicsAsync(ClientId.Create("test-client"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SampleClientBasics("test-client"));
         mock.Setup(s => s.UpdateClientBasicsAsync(ClientId.Create("test-client"), "Updated Name", "Updated Desc",
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(AdminMutationResult.Success());
@@ -171,8 +158,8 @@ public class ClientsBasicsIntegrationTests : IDisposable
     [Fact]
     public async Task Post_InvalidData_ReturnsFormWithValidationError()
     {
-        ClientDetailsModel details = SampleClientDetails("test-client");
-        IClientOverviewService service = MockService(details);
+        ClientBasicsModel basics = SampleClientBasics("test-client");
+        IClientOverviewService service = MockService(basics);
         HttpClient httpClient = CreateClient(service, false);
         (string token, string cookie) =
             await ExtractAntiForgeryTokenAndCookieAsync(httpClient, "/Admin/Clients/Basics/test-client");
