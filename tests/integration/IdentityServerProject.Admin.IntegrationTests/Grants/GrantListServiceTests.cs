@@ -247,4 +247,38 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
             Assert.Empty(existing);
         });
     }
+
+    [Fact]
+    public async Task GetGrantsAsync_WithIdenticalCreationTime_OrdersDeterministicallyByIdDescending()
+    {
+        string tag = $"grant-tiebreak-{Guid.NewGuid():N}";
+        string subjectId = $"{tag}-subject";
+        DateTime sharedCreationTime = new(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
+
+        PersistedGrant first = MakeGrant($"{tag}-key-1", $"{tag}-client", subjectId);
+        first.CreationTime = sharedCreationTime;
+
+        PersistedGrant second = MakeGrant($"{tag}-key-2", $"{tag}-client", subjectId);
+        second.CreationTime = sharedCreationTime;
+
+        PersistedGrant third = MakeGrant($"{tag}-key-3", $"{tag}-client", subjectId);
+        third.CreationTime = sharedCreationTime;
+
+        await SeedAsync(new[] { first, second, third });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IGrantListService service = sp.GetRequiredService<IGrantListService>();
+            ListResult<GrantListItem> page1 = await service.GetGrantsAsync(
+                new GrantFilter(SubjectId: UserId.Create(subjectId)),
+                Pagination.From(1, 2));
+            ListResult<GrantListItem> page2 = await service.GetGrantsAsync(
+                new GrantFilter(SubjectId: UserId.Create(subjectId)),
+                Pagination.From(2, 2));
+
+            Assert.Equal(3, page1.TotalCount);
+            Assert.Equal(new[] { third.Key, second.Key }, page1.Items.Select(i => i.Key.Value).ToArray());
+            Assert.Equal(new[] { first.Key }, page2.Items.Select(i => i.Key.Value).ToArray());
+        });
+    }
 }

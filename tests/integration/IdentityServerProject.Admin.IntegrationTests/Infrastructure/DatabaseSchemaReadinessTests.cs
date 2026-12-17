@@ -50,6 +50,87 @@ public sealed class DatabaseSchemaReadinessTests
     }
 
     [Fact]
+    public async Task FullyMigratedOperationalDatabase_ContainsPersistedGrantsCreationTimeCoveringIndex()
+    {
+        await using var connection = new SqlConnection(_factory.OperationalConnectionString);
+        await connection.OpenAsync();
+
+        await using var indexCommand = new SqlCommand(
+            """
+            SELECT i.type_desc, i.is_unique
+            FROM sys.indexes AS i
+            WHERE i.object_id = OBJECT_ID(N'dbo.PersistedGrants')
+              AND i.name = N'IX_PersistedGrants_CreationTime_Covering';
+            """,
+            connection);
+
+        await using (SqlDataReader reader = await indexCommand.ExecuteReaderAsync())
+        {
+            Assert.True(await reader.ReadAsync(),
+                "Expected IX_PersistedGrants_CreationTime_Covering to exist on dbo.PersistedGrants.");
+            Assert.Equal("NONCLUSTERED", reader.GetString(0));
+            Assert.False(reader.GetBoolean(1));
+        }
+
+        await using var columnsCommand = new SqlCommand(
+            """
+            SELECT c.name, ic.key_ordinal, ic.is_descending_key, ic.is_included_column
+            FROM sys.indexes AS i
+            INNER JOIN sys.index_columns AS ic
+                ON i.object_id = ic.object_id AND i.index_id = ic.index_id
+            INNER JOIN sys.columns AS c
+                ON ic.object_id = c.object_id AND ic.column_id = c.column_id
+            WHERE i.object_id = OBJECT_ID(N'dbo.PersistedGrants')
+              AND i.name = N'IX_PersistedGrants_CreationTime_Covering'
+            ORDER BY ic.is_included_column, ic.key_ordinal, ic.index_column_id;
+            """,
+            connection);
+
+        var keyColumns = new List<(string Name, bool IsDescending)>();
+        var includedColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        await using (SqlDataReader reader = await columnsCommand.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                string columnName = reader.GetString(0);
+                int keyOrdinal = reader.GetByte(1);
+                bool isDescending = reader.GetBoolean(2);
+                bool isIncluded = reader.GetBoolean(3);
+
+                if (isIncluded)
+                    includedColumns.Add(columnName);
+                else if (keyOrdinal > 0)
+                    keyColumns.Add((columnName, isDescending));
+            }
+        }
+
+        Assert.Equal(2, keyColumns.Count);
+        Assert.Equal(("CreationTime", true), keyColumns[0]);
+        Assert.Equal(("Id", true), keyColumns[1]);
+
+        string[] expectedIncludedColumns =
+        {
+            "Key",
+            "Type",
+            "SubjectId",
+            "SessionId",
+            "ClientId",
+            "Description",
+            "Expiration"
+        };
+
+        Assert.Equal(expectedIncludedColumns.Length, includedColumns.Count);
+        foreach (string expectedColumn in expectedIncludedColumns)
+            Assert.Contains(expectedColumn, includedColumns);
+
+        Assert.DoesNotContain("Data", includedColumns);
+        Assert.DoesNotContain("ConsumedTime", includedColumns);
+        Assert.DoesNotContain(keyColumns, k => string.Equals(k.Name, "Data", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(keyColumns, k => string.Equals(k.Name, "ConsumedTime", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task LegacySchemaWithoutHistory_FailsBeforeSeedAndNamesRequiredBundle()
     {
         string databaseName = $"Task06_Pending_{Guid.NewGuid():N}";
