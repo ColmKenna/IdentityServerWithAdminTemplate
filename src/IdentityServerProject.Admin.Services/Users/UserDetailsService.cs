@@ -13,6 +13,7 @@ public partial class UserDetailsService(
     IAuditWriter auditWriter,
     IHttpContextAccessor httpContextAccessor) : IUserDetailsService
 {
+    private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.User);
     private readonly IAuditWriter _auditWriter = auditWriter;
     private readonly IBackChannelLogoutService _backChannelLogoutService = backChannelLogoutService;
     private readonly IHttpContextAccessor _httpContextAccessor = httpContextAccessor;
