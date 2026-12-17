@@ -4,7 +4,7 @@
     var body = SafeMarkupBody.Render(Model.BodyHtml, Model.BodyArgs, HtmlEncoder);
 }
 
-<dialog id="@Model.DialogId" class="modal" aria-labelledby="@(Model.DialogId)-title">
+<dialog id="@Model.DialogId" class="modal" aria-labelledby="@(Model.DialogId)-title" aria-describedby="@bodyId">
     <form method="post" asp-page-handler="@Model.Handler" asp-route-name="@Model.RouteName">
         @foreach (var field in Model.HiddenFields)
         {

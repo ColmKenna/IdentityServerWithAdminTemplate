@@ -68,7 +68,7 @@
                                   class="inline-form">
                                 <button type="submit" class="btn-sm btn-secondary text-danger"
                                         disabled="@item.IsProtected"
-                                        onclick="return confirm('Are you sure you want to delete this role?');">Delete
+                                        onclick="return confirm('Are you sure you want to delete this role?');">Delete <span class="visually-hidden">@item.Name</span>
                                 </button>
                                 @if (item.IsProtected)
                                 {

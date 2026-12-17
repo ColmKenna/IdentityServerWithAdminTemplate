@@ -2,6 +2,7 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:client="clr-namespace:IdentityServerProject.Mobile.Core.Components;assembly=IdentityServerProject.Mobile.Core"
+             xmlns:web="clr-namespace:Microsoft.AspNetCore.Components.Web;assembly=Microsoft.AspNetCore.Components.Web"
              x:Class="IdentityServerProject.Mobile.MainPage"
              SafeAreaEdges="Container"
              BackgroundColor="{DynamicResource PageBackgroundColor}">
@@ -9,6 +10,7 @@
     <BlazorWebView x:Name="blazorWebView" HostPage="wwwroot/index.html">
         <BlazorWebView.RootComponents>
             <RootComponent Selector="#app" ComponentType="{x:Type client:Routes}"/>
+            <RootComponent Selector="head::after" ComponentType="{x:Type web:HeadOutlet}"/>
         </BlazorWebView.RootComponents>
     </BlazorWebView>
 

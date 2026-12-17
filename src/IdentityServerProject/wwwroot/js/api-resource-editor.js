@@ -18,6 +18,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 submitButton.disabled = true;
             }
 
+            modal._modalTrigger = button;
             modal.showModal();
         });
     });

@@ -52,6 +52,209 @@ test('admin shell still toggles when localStorage is unavailable', async () => {
     assert.equal(dom.window.document.body.classList.contains('collapsed'), true);
 });
 
+const sidebarShellMarkup = `
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <a href="/Admin" class="brand">IdentityServer</a>
+            <button type="button" class="sidebar-close" id="sidebarClose" aria-label="Close navigation"></button>
+        </div>
+        <nav class="sidebar-scroll" aria-label="Main">
+            <a href="/Admin/Clients" class="nav-item active" aria-current="page" data-tip="Clients">Clients</a>
+            <a href="/Admin/Users" class="nav-item" data-tip="Users">Users</a>
+        </nav>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+    <header class="header">
+        <button type="button" class="burger" id="burger" aria-label="Toggle sidebar" aria-expanded="true" aria-controls="sidebar"></button>
+    </header>
+    <main class="main" id="main-content" tabindex="-1">Content</main>
+`;
+
+function setViewportWidth(dom, width) {
+    Object.defineProperty(dom.window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: width
+    });
+}
+
+test('desktop burger keeps aria-expanded synchronized with collapsed state', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(sidebarShellMarkup);
+    setViewportWidth(dom, 1280);
+
+    await executeDomReadyScript(dom, script);
+
+    const {document} = dom.window;
+    const burger = document.getElementById('burger');
+    const sidebar = document.getElementById('sidebar');
+
+    assert.equal(burger.getAttribute('aria-expanded'), 'true');
+    assert.equal(sidebar.hasAttribute('inert'), false);
+
+    burger.click();
+    assert.equal(document.body.classList.contains('collapsed'), true);
+    assert.equal(burger.getAttribute('aria-expanded'), 'false');
+    assert.equal(sidebar.hasAttribute('inert'), false);
+
+    burger.click();
+    assert.equal(document.body.classList.contains('collapsed'), false);
+    assert.equal(burger.getAttribute('aria-expanded'), 'true');
+});
+
+test('mobile sidebar starts closed and inert even when desktop collapse is saved', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(sidebarShellMarkup);
+    setViewportWidth(dom, 600);
+    dom.window.localStorage.setItem('admin_sidebar_collapsed', 'true');
+
+    await executeDomReadyScript(dom, script);
+
+    const {document} = dom.window;
+    assert.equal(document.body.classList.contains('sidebar-open'), false);
+    assert.equal(document.getElementById('burger').getAttribute('aria-expanded'), 'false');
+    assert.equal(document.getElementById('sidebar').hasAttribute('inert'), true);
+    assert.equal(document.querySelector('header.header').hasAttribute('inert'), false);
+    assert.equal(document.querySelector('main.main').hasAttribute('inert'), false);
+});
+
+test('mobile sidebar opens into focus and closes on Escape returning focus to burger', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(sidebarShellMarkup);
+    setViewportWidth(dom, 600);
+
+    await executeDomReadyScript(dom, script);
+
+    const {document, KeyboardEvent} = dom.window;
+    const burger = document.getElementById('burger');
+    const sidebar = document.getElementById('sidebar');
+    const sidebarClose = document.getElementById('sidebarClose');
+    const header = document.querySelector('header.header');
+    const main = document.querySelector('main.main');
+
+    burger.click();
+
+    assert.equal(document.body.classList.contains('sidebar-open'), true);
+    assert.equal(burger.getAttribute('aria-expanded'), 'true');
+    assert.equal(sidebar.hasAttribute('inert'), false);
+    assert.equal(header.hasAttribute('inert'), true);
+    assert.equal(main.hasAttribute('inert'), true);
+    assert.equal(document.activeElement, sidebarClose);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+
+    assert.equal(document.body.classList.contains('sidebar-open'), false);
+    assert.equal(burger.getAttribute('aria-expanded'), 'false');
+    assert.equal(sidebar.hasAttribute('inert'), true);
+    assert.equal(header.hasAttribute('inert'), false);
+    assert.equal(main.hasAttribute('inert'), false);
+    assert.equal(document.activeElement, burger);
+});
+
+test('mobile sidebar closes on close button and backdrop clicks returning focus to burger', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(sidebarShellMarkup);
+    setViewportWidth(dom, 600);
+
+    await executeDomReadyScript(dom, script);
+
+    const {document} = dom.window;
+    const burger = document.getElementById('burger');
+    const sidebar = document.getElementById('sidebar');
+    const sidebarClose = document.getElementById('sidebarClose');
+    const backdrop = document.getElementById('sidebarBackdrop');
+
+    burger.click();
+    assert.equal(document.body.classList.contains('sidebar-open'), true);
+    sidebarClose.click();
+    assert.equal(document.body.classList.contains('sidebar-open'), false);
+    assert.equal(burger.getAttribute('aria-expanded'), 'false');
+    assert.equal(sidebar.hasAttribute('inert'), true);
+    assert.equal(document.activeElement, burger);
+
+    burger.click();
+    assert.equal(document.body.classList.contains('sidebar-open'), true);
+    backdrop.click();
+    assert.equal(document.body.classList.contains('sidebar-open'), false);
+    assert.equal(burger.getAttribute('aria-expanded'), 'false');
+    assert.equal(sidebar.hasAttribute('inert'), true);
+    assert.equal(document.activeElement, burger);
+});
+
+test('resizing across the 768px breakpoint synchronizes sidebar inert and aria-expanded state', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(sidebarShellMarkup);
+    setViewportWidth(dom, 1280);
+
+    await executeDomReadyScript(dom, script);
+
+    const {document, Event} = dom.window;
+    const burger = document.getElementById('burger');
+    const sidebar = document.getElementById('sidebar');
+    const header = document.querySelector('header.header');
+    const main = document.querySelector('main.main');
+
+    setViewportWidth(dom, 600);
+    dom.window.dispatchEvent(new Event('resize'));
+    assert.equal(sidebar.hasAttribute('inert'), true);
+    assert.equal(burger.getAttribute('aria-expanded'), 'false');
+
+    burger.click();
+    assert.equal(document.body.classList.contains('sidebar-open'), true);
+    assert.equal(header.hasAttribute('inert'), true);
+    assert.equal(main.hasAttribute('inert'), true);
+
+    setViewportWidth(dom, 1280);
+    dom.window.dispatchEvent(new Event('resize'));
+    assert.equal(document.body.classList.contains('sidebar-open'), false);
+    assert.equal(sidebar.hasAttribute('inert'), false);
+    assert.equal(header.hasAttribute('inert'), false);
+    assert.equal(main.hasAttribute('inert'), false);
+    assert.equal(burger.getAttribute('aria-expanded'), 'true');
+});
+
+test('collapsed sidebar tooltips expose role=tooltip, aria-describedby, hover persistence, and Escape dismissal', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(sidebarShellMarkup);
+    setViewportWidth(dom, 1280);
+    dom.window.localStorage.setItem('admin_sidebar_collapsed', 'true');
+
+    await executeDomReadyScript(dom, script);
+
+    const {document, Event, KeyboardEvent} = dom.window;
+    const clientsLink = document.querySelector('[data-tip="Clients"]');
+    const tooltip = document.querySelector('.tip');
+
+    assert.ok(tooltip);
+    assert.equal(tooltip.getAttribute('role'), 'tooltip');
+    assert.ok(tooltip.id);
+
+    clientsLink.focus();
+    assert.equal(tooltip.classList.contains('show'), true);
+    assert.equal(tooltip.textContent, 'Clients');
+    assert.equal(clientsLink.getAttribute('aria-describedby'), tooltip.id);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+    assert.equal(tooltip.classList.contains('show'), false);
+    assert.equal(clientsLink.hasAttribute('aria-describedby'), false);
+    assert.equal(document.activeElement, clientsLink);
+
+    clientsLink.dispatchEvent(new Event('mouseenter'));
+    assert.equal(tooltip.classList.contains('show'), true);
+    clientsLink.dispatchEvent(new Event('mouseleave'));
+    tooltip.dispatchEvent(new Event('mouseenter'));
+
+    await new Promise(resolve => dom.window.setTimeout(resolve, 160));
+    assert.equal(tooltip.classList.contains('show'), true);
+    assert.equal(clientsLink.getAttribute('aria-describedby'), tooltip.id);
+
+    tooltip.dispatchEvent(new Event('mouseleave'));
+    await new Promise(resolve => dom.window.setTimeout(resolve, 160));
+    assert.equal(tooltip.classList.contains('show'), false);
+    assert.equal(clientsLink.hasAttribute('aria-describedby'), false);
+});
+
 const userMenuMarkup = `
     <div class="user-menu" id="userMenu">
         <button id="userBtn" aria-label="Account menu" aria-expanded="false" aria-controls="userMenuDropdown"></button>
@@ -317,4 +520,202 @@ test('identity resource templates populate fields, claims, and model-binding inp
     const card = dom.window.document.querySelector('.preset-card');
     card.click();
     assert.equal(card.classList.contains('active'), true);
+});
+
+test('scope deletion dialog switches aria-describedby between blocked and confirm messages and restores focus on close', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(`
+        <button id="delete-referenced" data-action="delete-scope" data-delete-name="sales.read" data-reference-count="2"></button>
+        <button id="delete-unreferenced" data-action="delete-scope" data-delete-name="sales.write" data-reference-count="0"></button>
+        <dialog id="delete-scope-modal" class="modal" aria-describedby="delete-scope-modal-message">
+            <input id="delete-scope-modal-name-input" />
+            <span id="delete-scope-modal-name-text"></span>
+            <span id="delete-scope-modal-blocked-name-text"></span>
+            <span id="delete-scope-modal-blocked-count"></span>
+            <p id="delete-scope-modal-message"></p>
+            <p id="delete-scope-modal-blocked-message" hidden></p>
+            <button id="delete-scope-modal-confirm"></button>
+            <button id="cancel-btn" data-action="close-modal"></button>
+        </dialog>
+    `);
+    const {document, Event} = dom.window;
+    const dialog = document.getElementById('delete-scope-modal');
+    dialog.showModal = () => {};
+    dialog.close = () => {
+        dialog.dispatchEvent(new Event('close'));
+    };
+
+    await executeDomReadyScript(dom, script);
+
+    const referencedBtn = document.getElementById('delete-referenced');
+    referencedBtn.click();
+    assert.equal(dialog.getAttribute('aria-describedby'), 'delete-scope-modal-blocked-message');
+
+    document.getElementById('cancel-btn').focus();
+    document.getElementById('cancel-btn').click();
+    assert.equal(document.activeElement, referencedBtn);
+
+    const unreferencedBtn = document.getElementById('delete-unreferenced');
+    unreferencedBtn.click();
+    assert.equal(dialog.getAttribute('aria-describedby'), 'delete-scope-modal-message');
+
+    // Simulate Escape close (fires close event directly)
+    document.getElementById('cancel-btn').focus();
+    dialog.dispatchEvent(new Event('close'));
+    assert.equal(document.activeElement, unreferencedBtn);
+
+    // If trigger is disconnected before close, focus restoration does not throw
+    unreferencedBtn.click();
+    unreferencedBtn.remove();
+    assert.doesNotThrow(() => dialog.dispatchEvent(new Event('close')));
+});
+
+test('identity resource dialog updates aria-describedby for blocked and confirm states and restores focus on close', async () => {
+    const adminScript = await readProjectFile('wwwroot/js/admin.js');
+    const listScript = await readProjectFile('wwwroot/js/identity-resource-list.js');
+    const dom = createDom(`
+        <button id="delete-blocked" data-action="delete-resource" data-delete-name="openid" data-reference-count="0" data-non-editable="true"></button>
+        <button id="delete-allowed" data-action="delete-resource" data-delete-name="custom" data-reference-count="0" data-non-editable="false"></button>
+        <dialog id="delete-resource-modal" class="modal" aria-describedby="delete-resource-modal-message">
+            <input id="delete-resource-modal-name-input" />
+            <div id="delete-resource-modal-message"></div>
+            <div id="delete-resource-modal-blocked-message" hidden></div>
+            <span id="delete-resource-modal-name-text"></span>
+            <span id="delete-resource-modal-blocked-name-text"></span>
+            <span id="delete-resource-modal-blocked-count"></span>
+            <button id="delete-resource-modal-confirm"></button>
+            <button id="close-btn" data-action="close-modal"></button>
+        </dialog>
+    `);
+    const {document, Event} = dom.window;
+    const dialog = document.getElementById('delete-resource-modal');
+    dialog.showModal = () => {};
+    dialog.close = () => {
+        dialog.dispatchEvent(new Event('close'));
+    };
+
+    dom.window.eval(adminScript);
+    await executeDomReadyScript(dom, listScript);
+
+    const blockedBtn = document.getElementById('delete-blocked');
+    blockedBtn.click();
+    assert.equal(dialog.getAttribute('aria-describedby'), 'delete-resource-modal-blocked-message');
+
+    document.getElementById('close-btn').focus();
+    document.getElementById('close-btn').click();
+    assert.equal(document.activeElement, blockedBtn);
+
+    const allowedBtn = document.getElementById('delete-allowed');
+    allowedBtn.click();
+    assert.equal(dialog.getAttribute('aria-describedby'), 'delete-resource-modal-message');
+
+    document.getElementById('close-btn').focus();
+    dialog.dispatchEvent(new Event('close'));
+    assert.equal(document.activeElement, allowedBtn);
+});
+
+test('api editor, client secrets, and grant revocation dialogs restore focus to trigger on close', async () => {
+    const adminScript = await readProjectFile('wwwroot/js/admin.js');
+    const tabQueryScript = await readProjectFile('wwwroot/js/tab-query-sync.js');
+    const apiScript = await readProjectFile('wwwroot/js/api-resource-editor.js');
+    const secretScript = await readProjectFile('wwwroot/js/client-secrets.js');
+    const grantScript = await readProjectFile('wwwroot/js/grant-list.js');
+
+    // API editor modal
+    {
+        const dom = createDom(`
+            <button id="open-api-modal" data-action="open-modal" data-modal="revoke-secret-modal" data-secret-id="17"></button>
+            <dialog id="revoke-secret-modal" class="modal">
+                <input id="revoke-secret-id-input" />
+                <button id="cancel-api" data-action="close-modal"></button>
+            </dialog>
+        `);
+        const {document, Event} = dom.window;
+        const dialog = document.getElementById('revoke-secret-modal');
+        dialog.showModal = () => {};
+        dialog.close = () => dialog.dispatchEvent(new Event('close'));
+
+        dom.window.eval(tabQueryScript);
+        dom.window.eval(adminScript);
+        await executeDomReadyScript(dom, apiScript);
+
+        const trigger = document.getElementById('open-api-modal');
+        trigger.click();
+        document.getElementById('cancel-api').focus();
+        document.getElementById('cancel-api').click();
+        assert.equal(document.activeElement, trigger);
+    }
+
+    // Client secrets modal
+    {
+        const dom = createDom(`
+            <button id="open-secret-modal" data-action="revoke-secret" data-secret-id="4" data-secret-description="Q1 Key"></button>
+            <dialog id="revoke-secret-modal" class="modal">
+                <input id="revoke-secret-id-input" />
+                <span id="revoke-secret-modal-description-text"></span>
+                <button id="cancel-secret" data-action="close-modal"></button>
+            </dialog>
+        `);
+        const {document, Event} = dom.window;
+        const dialog = document.getElementById('revoke-secret-modal');
+        dialog.showModal = () => {};
+        dialog.close = () => dialog.dispatchEvent(new Event('close'));
+
+        dom.window.eval(adminScript);
+        await executeDomReadyScript(dom, secretScript);
+
+        const trigger = document.getElementById('open-secret-modal');
+        trigger.click();
+        document.getElementById('cancel-secret').focus();
+        document.getElementById('cancel-secret').click();
+        assert.equal(document.activeElement, trigger);
+    }
+
+    // Grant revocation modal
+    {
+        const dom = createDom(`
+            <button id="open-grant-modal" data-action="revoke-grant" data-grant-key="g1" data-client-name="Web" data-subject-id="u1"></button>
+            <dialog id="revoke-grant-modal" class="modal">
+                <input id="revoke-grant-modal-key-input" />
+                <span id="revoke-grant-modal-key-text"></span>
+                <span id="revoke-grant-modal-client-text"></span>
+                <span id="revoke-grant-modal-subject-text"></span>
+                <button id="cancel-grant" data-action="close-modal"></button>
+            </dialog>
+        `);
+        const {document, Event} = dom.window;
+        const dialog = document.getElementById('revoke-grant-modal');
+        dialog.showModal = () => {};
+        dialog.close = () => dialog.dispatchEvent(new Event('close'));
+
+        dom.window.eval(adminScript);
+        await executeDomReadyScript(dom, grantScript);
+
+        const trigger = document.getElementById('open-grant-modal');
+        trigger.click();
+        document.getElementById('cancel-grant').focus();
+        document.getElementById('cancel-grant').click();
+        assert.equal(document.activeElement, trigger);
+    }
+});
+
+test('identity resource template buttons toggle aria-pressed alongside active class', async () => {
+    const script = await readProjectFile('wwwroot/js/identity-resource-create.js');
+    const dom = createDom(`
+        <button id="preset-profile" class="preset-card" data-template="profile" aria-pressed="false"></button>
+        <button id="preset-email" class="preset-card" data-template="email" aria-pressed="false"></button>
+    `);
+
+    dom.window.eval(script);
+
+    const profileBtn = dom.window.document.getElementById('preset-profile');
+    const emailBtn = dom.window.document.getElementById('preset-email');
+
+    profileBtn.click();
+    assert.equal(profileBtn.getAttribute('aria-pressed'), 'true');
+    assert.equal(emailBtn.getAttribute('aria-pressed'), 'false');
+
+    emailBtn.click();
+    assert.equal(profileBtn.getAttribute('aria-pressed'), 'false');
+    assert.equal(emailBtn.getAttribute('aria-pressed'), 'true');
 });

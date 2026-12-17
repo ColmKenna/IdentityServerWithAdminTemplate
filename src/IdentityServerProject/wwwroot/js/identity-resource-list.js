@@ -22,13 +22,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 blockedMessage.hidden = false;
                 confirmMessage.hidden = true;
                 confirmButton.style.display = 'none';
+                modal.setAttribute('aria-describedby', blockedMessage.id);
             } else {
                 nameText.textContent = name;
                 confirmMessage.hidden = false;
                 blockedMessage.hidden = true;
                 confirmButton.style.display = '';
+                modal.setAttribute('aria-describedby', confirmMessage.id);
             }
 
+            modal._modalTrigger = button;
             if (typeof modal.showModal === 'function') {
                 modal.showModal();
             }

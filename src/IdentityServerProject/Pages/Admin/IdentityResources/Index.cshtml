@@ -56,7 +56,7 @@
                             data-delete-name="@resource.Name"
                             data-reference-count="@resource.ClientReferenceCount"
                             data-non-editable="@(resource.NonEditable || string.Equals(resource.Name, "openid", StringComparison.OrdinalIgnoreCase) ? "true" : "false")">
-                            Delete
+                            Delete <span class="visually-hidden">@resource.Name</span>
                         </button>
                     </ck-responsive-col>
                 </ck-responsive-row>

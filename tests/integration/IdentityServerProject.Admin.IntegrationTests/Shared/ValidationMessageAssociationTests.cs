@@ -52,7 +52,14 @@ public class ValidationMessageAssociationTests : IDisposable
             .ToArray();
         Assert.True(duplicateIds.Length == 0, $"{url}: duplicate ids {string.Join(", ", duplicateIds)}");
 
-        IElement[] described = document.QuerySelectorAll("[aria-describedby]").ToArray();
+        foreach (IElement dialog in document.QuerySelectorAll("dialog.modal"))
+        {
+            IElement body = Assert.Single(dialog.QuerySelectorAll(".modal-body[id]"));
+            Assert.False(string.IsNullOrWhiteSpace(body.Id));
+            Assert.Equal(body.Id, dialog.GetAttribute("aria-describedby"));
+        }
+
+        IElement[] described = document.QuerySelectorAll("[aria-describedby]:not(dialog.modal)").ToArray();
 
         foreach (IElement control in described)
         {

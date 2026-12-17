@@ -24,6 +24,7 @@ public class LayoutPresentationStateTests
 
         Assert.Equal(expected, nav.IsActiveSection(prefix));
         Assert.Equal(expected ? "nav-item active" : "nav-item", nav.ItemClass(prefix));
+        Assert.Equal(expected ? "page" : null, nav.AriaCurrent(prefix));
     }
 
     [Fact]
@@ -33,6 +34,7 @@ public class LayoutPresentationStateTests
 
         Assert.False(nav.IsActiveSection("/Admin/Clients"));
         Assert.Equal("nav-item", nav.ItemClass("/Admin/Clients"));
+        Assert.Null(nav.AriaCurrent("/Admin/Clients"));
     }
 
     [Fact]

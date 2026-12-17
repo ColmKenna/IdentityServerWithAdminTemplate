@@ -67,7 +67,11 @@ function updateClaimsDisplay(claims) {
 
 document.querySelectorAll('.preset-card').forEach(card => {
     card.addEventListener('click', function () {
-        document.querySelectorAll('.preset-card').forEach(item => item.classList.remove('active'));
+        document.querySelectorAll('.preset-card').forEach(item => {
+            item.classList.remove('active');
+            item.setAttribute('aria-pressed', 'false');
+        });
         this.classList.add('active');
+        this.setAttribute('aria-pressed', 'true');
     });
 });
