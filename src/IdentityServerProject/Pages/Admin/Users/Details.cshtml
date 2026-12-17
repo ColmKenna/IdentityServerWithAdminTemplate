@@ -82,7 +82,7 @@
                                 <input type="hidden" name="role" value="@role"/>
                                 <button type="submit" class="btn-sm btn-secondary" data-action="remove-role"
                                         data-role="@role" disabled="@lockedRole">
-                                    Remove
+                                    Remove <span class="visually-hidden">@role role</span>
                                 </button>
                                 @if (lockedRole)
                                 {
@@ -131,7 +131,7 @@
                                   class="claim-row-action">
                                 <input type="hidden" name="claimType" value="@claim.Type"/>
                                 <input type="hidden" name="claimValue" value="@claim.Value"/>
-                                <button type="submit" class="btn-sm btn-secondary" data-action="remove-claim">Remove
+                                <button type="submit" class="btn-sm btn-secondary" data-action="remove-claim">Remove <span class="visually-hidden">@claim.Type = @claim.Value claim</span>
                                 </button>
                             </form>
                         </li>

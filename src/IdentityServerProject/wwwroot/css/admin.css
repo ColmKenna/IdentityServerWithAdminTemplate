@@ -855,17 +855,20 @@ ck-responsive-col.actions-cell {
     height: 34px;
     border: 1px solid var(--border-control);
     border-radius: 8px;
+    background: transparent;
     color: #3a4149;
     text-decoration: none;
     font-size: 1rem;
+    font-family: inherit;
 }
 
-.pagination-btn:hover,
+.pagination-btn:not(:disabled):not(.disabled):hover,
 .pagination-btn:focus-visible {
     background: #f5f6f8;
 }
 
-.pagination-btn.disabled {
+.pagination-btn.disabled,
+.pagination-btn:disabled {
     color: #c3c8cd;
     cursor: not-allowed;
 }

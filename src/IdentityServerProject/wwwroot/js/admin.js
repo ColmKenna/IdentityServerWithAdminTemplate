@@ -11,6 +11,7 @@ function initializeAdminPage() {
     initializeTooltips(sidebar.burger);
     initializeScopeDeletionDialog();
     initializeDialogCloseButtons();
+    initializeDialogFocusReturn();
     initializeCopyButtons();
     initializeEditorTabs();
 }
@@ -301,7 +302,9 @@ function initializeScopeDeletionDialog() {
             dialog.querySelector('#delete-scope-modal-message').hidden = isReferenced;
             dialog.querySelector('#delete-scope-modal-blocked-message').hidden = !isReferenced;
             dialog.querySelector('#delete-scope-modal-confirm').disabled = isReferenced;
+            dialog.setAttribute('aria-describedby', isReferenced ? 'delete-scope-modal-blocked-message' : 'delete-scope-modal-message');
 
+            dialog._modalTrigger = button;
             dialog.showModal();
         });
     });
@@ -310,6 +313,18 @@ function initializeScopeDeletionDialog() {
 function initializeDialogCloseButtons() {
     document.querySelectorAll('[data-action="close-modal"]').forEach(button => {
         button.addEventListener('click', () => button.closest('dialog').close());
+    });
+}
+
+function initializeDialogFocusReturn() {
+    document.querySelectorAll('dialog.modal').forEach(dialog => {
+        dialog.addEventListener('close', () => {
+            const trigger = dialog._modalTrigger;
+            dialog._modalTrigger = null;
+            if (trigger && trigger.isConnected && typeof trigger.focus === 'function') {
+                trigger.focus();
+            }
+        });
     });
 }
 

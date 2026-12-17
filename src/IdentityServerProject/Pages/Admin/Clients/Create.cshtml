@@ -31,9 +31,10 @@
         <div class="preset-grid preset-grid-wide">
             @foreach (var preset in Model.AvailablePresets)
             {
-                <button type="button" class="preset-card @(Model.Input.SelectedPreset == preset.Id ? "active" : "")"
-                        data-preset="@preset.Id" onclick="selectPreset('@preset.Id')">
-                    <div class="preset-icon">@preset.Icon</div>
+                var isSelected = Model.Input.SelectedPreset == preset.Id;
+                <button type="button" class="preset-card @(isSelected ? "active" : "")"
+                        data-preset="@preset.Id" aria-pressed="@(isSelected ? "true" : "false")" onclick="selectPreset('@preset.Id')">
+                    <div class="preset-icon" aria-hidden="true">@preset.Icon</div>
                     <div class="preset-title">@preset.Name</div>
                     <div class="preset-desc">@preset.Description</div>
                 </button>

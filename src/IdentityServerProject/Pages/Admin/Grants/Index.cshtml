@@ -82,7 +82,7 @@
                             data-grant-key="@grant.Key"
                             data-client-name="@grant.ClientName"
                             data-subject-id="@(grant.SubjectId?.Value ?? "N/A")">
-                            Revoke
+                            Revoke <span class="visually-hidden">@grant.Type grant @grant.Key for @grant.ClientName</span>
                         </button>
                     </ck-responsive-col>
                 </ck-responsive-row>

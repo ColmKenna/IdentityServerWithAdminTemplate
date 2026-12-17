@@ -32,10 +32,11 @@
         <ck-responsive-tbody>
             @foreach (var userItem in Model.Users.Items)
             {
+                var userDisplayName = string.IsNullOrWhiteSpace(userItem.FullName) ? userItem.UserName : userItem.FullName;
                 <ck-responsive-row>
                     <ck-responsive-col>
                         <a asp-page="./Details" asp-route-id="@userItem.Id" class="user-title-link">
-                            @(string.IsNullOrWhiteSpace(userItem.FullName) ? userItem.UserName : userItem.FullName)
+                            @userDisplayName
                         </a>
                         @if (!string.IsNullOrWhiteSpace(userItem.FullName))
                         {
@@ -52,10 +53,10 @@
                         {
                             <form method="post" asp-page-handler="Unlock" asp-route-id="@userItem.Id"
                                   class="inline-action-form">
-                                <button type="submit" class="btn-sm btn-secondary unlock-btn">Unlock</button>
+                                <button type="submit" class="btn-sm btn-secondary unlock-btn">Unlock <span class="visually-hidden">@userDisplayName</span></button>
                             </form>
                         }
-                        <a asp-page="./Details" asp-route-id="@userItem.Id" class="action-link">Manage &rarr;</a>
+                        <a asp-page="./Details" asp-route-id="@userItem.Id" class="action-link">Manage <span class="visually-hidden">@userDisplayName</span> <span aria-hidden="true">&rarr;</span></a>
                     </ck-responsive-col>
                 </ck-responsive-row>
             }

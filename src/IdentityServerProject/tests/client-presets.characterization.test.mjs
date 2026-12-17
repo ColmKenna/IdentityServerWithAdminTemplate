@@ -111,3 +111,33 @@ test('selectPreset reads available presets from application/json script element'
     assert.equal(dom.window.document.querySelector('.preset-card').classList.contains('active'), true);
 });
 
+test('selectPreset toggles aria-pressed between selected and unselected preset buttons', async () => {
+    const script = await readFile(new URL('../wwwroot/js/client-presets.js', import.meta.url), 'utf8');
+    const dom = new JSDOM(`<!doctype html><html><body>
+        <script id="available-presets-data" type="application/json">
+            [
+                {"id":"web","requirePkce":true,"requireClientSecret":true,"grantTypes":["authorization_code"]},
+                {"id":"m2m","requirePkce":false,"requireClientSecret":true,"grantTypes":["client_credentials"]}
+            ]
+        </script>
+        <input id="selected-preset-input" value="web" />
+        <button id="preset-web" class="preset-card active" data-preset="web" aria-pressed="true"></button>
+        <button id="preset-m2m" class="preset-card" data-preset="m2m" aria-pressed="false"></button>
+        <input id="input-require-pkce" type="checkbox" checked />
+        <input id="input-require-secret" type="checkbox" checked />
+        <input id="grant-auth-code" type="checkbox" checked />
+        <input id="grant-client-creds" type="checkbox" />
+        <div id="uri-configuration-section"></div>
+    </body></html>`, {runScripts: 'outside-only'});
+
+    dom.window.eval(script);
+    dom.window.selectPreset('m2m');
+
+    const webBtn = dom.window.document.getElementById('preset-web');
+    const m2mBtn = dom.window.document.getElementById('preset-m2m');
+    assert.equal(webBtn.classList.contains('active'), false);
+    assert.equal(webBtn.getAttribute('aria-pressed'), 'false');
+    assert.equal(m2mBtn.classList.contains('active'), true);
+    assert.equal(m2mBtn.getAttribute('aria-pressed'), 'true');
+});
+
