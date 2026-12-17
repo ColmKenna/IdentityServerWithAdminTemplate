@@ -51,9 +51,7 @@ public class PermissionsModel(IClientPermissionsService clientPermissionsService
 
         if (!result.Succeeded)
         {
-            foreach ((string key, string[] messages) in result.Errors)
-                foreach (string message in messages)
-                    ModelState.AddModelError(key, message);
+            ModelState.AddErrors(result.Errors);
 
             ClientPermissionsModel? permissions =
                 await _clientPermissionsService.GetClientPermissionsAsync(ClientId.Create(Id), cancellationToken);

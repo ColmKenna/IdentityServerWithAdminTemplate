@@ -64,7 +64,7 @@ public class CloneModel(
             if (sourceClient is null)
                 return NotFound();
 
-            AddErrorsToModelState(result.Errors);
+            ModelState.AddErrors(result.Errors, "Input.");
 
             if (result.Errors.Count == 0)
                 ModelState.AddModelError(string.Empty, result.ErrorMessage ?? "Failed to clone client.");
@@ -93,17 +93,5 @@ public class CloneModel(
                 : sourceClient.ClientName;
 
         return sourceClient;
-    }
-
-    private void AddErrorsToModelState(IReadOnlyDictionary<string, string[]> errors)
-    {
-        foreach ((string field, string[] messages) in errors)
-        {
-            string key = string.IsNullOrEmpty(field) || field.StartsWith("Input.", StringComparison.Ordinal)
-                ? field
-                : $"Input.{field}";
-
-            foreach (string message in messages) ModelState.AddModelError(key, message);
-        }
     }
 }
