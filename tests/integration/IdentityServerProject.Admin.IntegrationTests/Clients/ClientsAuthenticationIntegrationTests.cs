@@ -418,4 +418,22 @@ public class ClientsAuthenticationIntegrationTests : IDisposable
         Assert.NotEmpty(grantTypes);
         Assert.All(grantTypes, checkbox => Assert.False(checkbox.IsRequired));
     }
+
+    [Fact]
+    public async Task Get_DriftedClient_RendersDriftWarningBannerWithRoleStatus()
+    {
+        ClientAuthenticationModel drifted = SampleAuthentication();
+        drifted.HasDrifted = true;
+        drifted.DriftDetails = "Grant types differ from Web App preset.";
+        HttpClient httpClient = CreateClient(MockService(drifted));
+
+        HttpResponseMessage response = await httpClient.GetAsync("/Admin/Clients/Authentication/test-client");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        IDocument document = await GetDocumentAsync(response);
+        IElement? driftBanner = document.QuerySelector(".alert-warning-drift");
+        Assert.NotNull(driftBanner);
+        Assert.Equal("status", driftBanner!.GetAttribute("role"));
+        Assert.Contains("Drifted from preset", driftBanner.TextContent);
+    }
 }

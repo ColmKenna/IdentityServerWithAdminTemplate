@@ -60,23 +60,6 @@ function checkDefaultScopes() {
     });
 }
 
-function copySecretToClipboard() {
-    const input = document.getElementById('generated-secret-input');
-    if (!input) return;
-
-    input.select();
-    navigator.clipboard.writeText(input.value).then(() => {
-        const btn = document.getElementById('copy-secret-btn');
-        if (btn) {
-            const origText = btn.textContent;
-            btn.textContent = '✓ Copied!';
-            setTimeout(() => {
-                btn.textContent = origText;
-            }, 2000);
-        }
-    });
-}
-
 // Initialise preset view state on page load
 document.addEventListener('DOMContentLoaded', () => {
     const presets = getAvailablePresets();

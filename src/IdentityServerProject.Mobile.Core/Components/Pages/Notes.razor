@@ -11,7 +11,9 @@
 </section>
 
 <input class="search" type="search" placeholder="Search notes" aria-label="Search notes"
-       @bind="term" @bind:event="oninput" @bind:after="LoadAsync"/>
+       @bind="term" @bind:event="oninput" @bind:after="OnSearchChangedAsync"/>
+
+<div class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">@searchAnnouncement</div>
 
 @if (notes is null)
 {
@@ -58,9 +60,14 @@ else
 <a class="fab" href="notes/new" aria-label="Add note"><span aria-hidden="true">＋</span></a>
 
 @code {
+    private static readonly TimeSpan SearchAnnouncementDebounce = TimeSpan.FromMilliseconds(300);
+
     private IReadOnlyList<Note>? notes;
     private string? term;
     private int loadCount;
+    private string searchAnnouncement = string.Empty;
+    private CancellationTokenSource? announcementCts;
+    private bool disposed;
 
     protected override async Task LoadAsync()
     {
@@ -68,5 +75,64 @@ else
         int thisLoad = ++loadCount;
         IReadOnlyList<Note> found = await NoteService.SearchAsync(term);
         if (thisLoad == loadCount) notes = found;
+    }
+
+    private async Task OnSearchChangedAsync()
+    {
+        await LoadAsync();
+        ScheduleSearchAnnouncement();
+    }
+
+    private void ScheduleSearchAnnouncement()
+    {
+        announcementCts?.Cancel();
+        announcementCts?.Dispose();
+        announcementCts = new CancellationTokenSource();
+        CancellationToken token = announcementCts.Token;
+
+        _ = AnnounceSearchResultsAsync(token);
+    }
+
+    private async Task AnnounceSearchResultsAsync(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(SearchAnnouncementDebounce, token);
+            if (token.IsCancellationRequested || disposed)
+            {
+                return;
+            }
+
+            string? currentTerm = term?.Trim();
+            int count = notes?.Count ?? 0;
+
+            searchAnnouncement = string.IsNullOrEmpty(currentTerm)
+                ? count switch
+                {
+                    0 => "No notes.",
+                    1 => "Showing 1 note.",
+                    _ => $"Showing {count} notes."
+                }
+                : count switch
+                {
+                    0 => $"No notes match “{currentTerm}”.",
+                    1 => $"1 note matches “{currentTerm}”.",
+                    _ => $"{count} notes match “{currentTerm}”."
+                };
+
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    public override void Dispose()
+    {
+        disposed = true;
+        announcementCts?.Cancel();
+        announcementCts?.Dispose();
+        announcementCts = null;
+        base.Dispose();
     }
 }
