@@ -76,6 +76,8 @@ public partial class ApiResourceEditorService
 
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.ApiResource, AuditAction.GenerateSecret, AuditOutcome.Succeeded,
                 AuditReasonCode.Succeeded,
@@ -113,6 +115,8 @@ public partial class ApiResourceEditorService
         {
             entity.Secrets.Remove(secret);
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.ApiResource, AuditAction.RevokeSecret, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,

@@ -75,6 +75,7 @@ public partial class ClientDetailsService
         string targetName = clientId;
         bool found = false;
         bool enabled = false;
+        List<string> corsOrigins = [];
         DateTimeOffset now = _timeProvider.GetUtcNow();
         try
         {
@@ -83,12 +84,14 @@ public partial class ClientDetailsService
             {
                 _configurationDbContext.ChangeTracker.Clear();
                 found = false;
+                corsOrigins = [];
                 await using IDbContextTransaction transaction =
                     await _configurationDbContext.Database.BeginTransactionAsync(
                         IsolationLevel.Serializable, cancellationToken);
 
                 Client? client = await _configurationDbContext.Clients
                     .Include(c => c.Properties)
+                    .Include(c => c.AllowedCorsOrigins)
                     .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
                 if (client is null)
                 {
@@ -98,6 +101,7 @@ public partial class ClientDetailsService
 
                 found = true;
                 targetName = client.ClientName ?? clientId;
+                corsOrigins = client.AllowedCorsOrigins.Select(o => o.Origin).ToList();
                 client.Enabled = !client.Enabled;
                 enabled = client.Enabled;
 
@@ -120,6 +124,10 @@ public partial class ClientDetailsService
 
             if (!found)
                 return await DenyToggleStatusNotFoundAsync(clientId, cancellationToken);
+
+            await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
+            if (corsOrigins.Count > 0)
+                await _cacheInvalidator.InvalidateCorsOriginsAsync(corsOrigins, cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.Client, AuditAction.SetEnabled, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
@@ -158,6 +166,7 @@ public partial class ClientDetailsService
             return await DenyDeleteClientNotFoundAsync(clientId, cancellationToken);
 
         string clientName = clientId;
+        List<string> corsOrigins = [];
         var outcome = ClientDeleteResult.Failed(
             "Client not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
         DateTimeOffset now = _timeProvider.GetUtcNow();
@@ -167,12 +176,14 @@ public partial class ClientDetailsService
             await strategy.ExecuteAsync(async () =>
             {
                 _configurationDbContext.ChangeTracker.Clear();
+                corsOrigins = [];
                 await using IDbContextTransaction transaction =
                     await _configurationDbContext.Database.BeginTransactionAsync(
                         IsolationLevel.Serializable, cancellationToken);
 
                 Client? client = await _configurationDbContext.Clients
                     .Include(c => c.Properties)
+                    .Include(c => c.AllowedCorsOrigins)
                     .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
                 if (client is null)
                 {
@@ -183,6 +194,7 @@ public partial class ClientDetailsService
                 }
 
                 clientName = client.ClientName ?? client.ClientId;
+                corsOrigins = client.AllowedCorsOrigins.Select(o => o.Origin).ToList();
                 (bool canDelete, string? deleteBlockReason) = EvaluateDeleteEligibility(client, now);
                 if (!canDelete)
                 {
@@ -202,6 +214,10 @@ public partial class ClientDetailsService
 
             if (!outcome.Success)
                 return await DenyDeleteClientFailedAsync(clientId, clientName, outcome, cancellationToken);
+
+            await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
+            if (corsOrigins.Count > 0)
+                await _cacheInvalidator.InvalidateCorsOriginsAsync(corsOrigins, cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.Client, AuditAction.Delete, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
@@ -283,6 +299,8 @@ public partial class ClientDetailsService
             trackedClient.Description = trimmedDescription;
 
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+            await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.Client, AuditAction.UpdateBasics, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,

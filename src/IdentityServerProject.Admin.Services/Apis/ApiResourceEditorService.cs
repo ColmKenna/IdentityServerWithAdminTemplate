@@ -1,6 +1,7 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Caching;
 using IdentityServerProject.Services.Secrets;
 using IdentityServerProject.Services.Validation;
 using Microsoft.EntityFrameworkCore;
@@ -10,17 +11,20 @@ namespace IdentityServerProject.Services.Apis;
 public partial class ApiResourceEditorService : IApiResourceEditorService
 {
     private readonly IAuditWriter _auditWriter;
+    private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator;
     private readonly ConfigurationDbContext _configurationDbContext;
     private readonly TimeProvider _timeProvider;
 
     public ApiResourceEditorService(
         ConfigurationDbContext configurationDbContext,
         IAuditWriter auditWriter,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IConfigurationStoreCacheInvalidator? cacheInvalidator = null)
     {
         _configurationDbContext = configurationDbContext;
         _auditWriter = auditWriter;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _cacheInvalidator = cacheInvalidator ?? NoOpConfigurationStoreCacheInvalidator.Instance;
     }
 
     public Task<List<string>> GetAllApiScopeNamesAsync(CancellationToken cancellationToken = default) =>

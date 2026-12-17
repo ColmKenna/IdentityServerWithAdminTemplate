@@ -1,6 +1,7 @@
 using IdentityServerProject.Services.Apis;
 using IdentityServerProject.Services.ApiScopes;
 using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Caching;
 using IdentityServerProject.Services.Clients;
 using IdentityServerProject.Services.Diagnostics;
 using IdentityServerProject.Services.Grants;
@@ -14,10 +15,11 @@ namespace Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
 ///     Registers every IdentityServer admin-console service the Razor Pages host consumes. The host is
-///     still responsible for registering an implementation of each persistence port this library
-///     defines (<see cref="IIdentityUserAdministrationStore" />, <see cref="IAdminAuditStore" />,
-///     <see cref="ISecretRevealStore" />, <see cref="IIdentityDiagnosticsStore" />) before resolving any
-///     of these services from the container.
+///     still responsible for registering an implementation of each port this library defines
+///     (<see cref="IIdentityUserAdministrationStore" />, <see cref="IRoleAdministrationStore" />,
+///     <see cref="IAdminAuditStore" />, <see cref="ISecretRevealStore" />,
+///     <see cref="IIdentityDiagnosticsStore" />, <see cref="IConfigurationStoreCacheInvalidator" />)
+///     before resolving any of these services from the container.
 /// </summary>
 public static class IdentityServerAdminServicesCollectionExtensions
 {
