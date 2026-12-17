@@ -28,6 +28,10 @@
    "Shared" sections; anything only one page uses belongs in that page's section.
    ============================================================================= */
 
+html {
+    scroll-padding-top: calc(var(--header-h) + 16px);
+}
+
 /* ============ Skip Link ============ */
 .skip-link {
     position: fixed;
@@ -134,7 +138,12 @@ body.collapsed .sidebar {
 
 .sidebar-close:focus-visible {
     outline: 2px solid var(--accent-on-dark);
-    outline-offset: 2px;
+    outline-offset: -2px;
+}
+
+.sidebar :where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid var(--accent-on-dark);
+    outline-offset: -2px;
 }
 
 .sidebar-backdrop {
@@ -702,7 +711,8 @@ ck-responsive-col {
 .resource-title-link,
 .user-title-link {
     color: var(--ink);
-    text-decoration: none;
+    text-decoration: underline;
+    text-underline-offset: 2px;
 }
 
 .client-title-link:hover,
@@ -716,8 +726,14 @@ ck-responsive-col {
 }
 
 .action-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    min-height: 24px;
     color: #4f46e5;
-    text-decoration: none;
+    text-decoration: underline;
+    text-underline-offset: 2px;
     font-weight: 600;
     font-size: 0.92rem;
 }
@@ -1075,7 +1091,8 @@ ck-responsive-col.actions-cell {
 
 .card-action-link {
     color: #0f172a;
-    text-decoration: none;
+    text-decoration: underline;
+    text-underline-offset: 2px;
     font-weight: 700;
     font-size: 0.95rem;
     display: inline-flex;
@@ -1178,11 +1195,17 @@ ck-responsive-col.actions-cell {
 
 /* ============ Danger actions ============ */
 .action-link-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    min-height: 24px;
     background: none;
     border: 0;
     padding: 0;
     color: var(--danger-solid);
-    text-decoration: none;
+    text-decoration: underline;
+    text-underline-offset: 2px;
     font-weight: 600;
     font-size: 0.92rem;
     cursor: pointer;
@@ -1566,6 +1589,11 @@ ck-responsive-col.actions-cell {
 
 .scope-chip-form .action-link-danger,
 .scope-chip-container .action-link-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    min-height: 24px;
     font-size: 1.1rem;
     line-height: 1;
     padding: 2px 6px;
@@ -1643,6 +1671,7 @@ ck-responsive-col.actions-cell {
 
 .list-filter {
     display: flex;
+    flex-wrap: wrap;
     gap: 12px;
     padding: 16px 20px;
     background: var(--bg-surface);
@@ -1654,6 +1683,7 @@ ck-responsive-col.actions-cell {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
     flex: 1 1 640px;
+    min-width: 0;
     gap: 12px;
 }
 
@@ -2013,6 +2043,7 @@ ck-responsive-col.actions-cell {
 
 .secret-reveal-controls {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     margin-bottom: 12px;
@@ -2242,12 +2273,14 @@ ck-responsive-col.actions-cell {
 
 .role-assignment-form {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
     max-width: 400px;
 }
 
 .form-control-grow {
-    flex: 1;
+    flex: 1 1 180px;
+    min-width: 0;
 }
 
 .claim-row.user-claim-row {
@@ -2293,6 +2326,7 @@ ck-responsive-col.actions-cell {
 
 .delete-confirmation-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     max-width: 400px;
