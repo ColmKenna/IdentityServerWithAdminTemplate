@@ -10,7 +10,7 @@ public partial class ApiResourceEditorService
 {
     public Task<AdminMutationResult> SetEnabledAsync(ScopeName name, bool enabled,
         CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.SetEnabled,
             name.Value,
             name.Value,
@@ -42,13 +42,13 @@ public partial class ApiResourceEditorService
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(AuditAction.SetEnabled, name, name, ex, cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.SetEnabled, name, name, ex, cancellationToken);
             throw;
         }
     }
 
     public Task<AdminMutationResult> DeleteAsync(ScopeName name, CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.Delete,
             name.Value,
             name.Value,
@@ -79,7 +79,7 @@ public partial class ApiResourceEditorService
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(AuditAction.Delete, name, name, ex, cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.Delete, name, name, ex, cancellationToken);
             throw;
         }
     }

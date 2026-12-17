@@ -8,8 +8,9 @@ public partial class UserDetailsService
 {
     public Task<PasswordResetResult> ResetPasswordAsync(UserId userId, string newPassword,
         CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.ResetPassword,
+            userId.Value,
             userId.Value,
             () => ResetPasswordCoreAsync(userId, newPassword, cancellationToken),
             cancellationToken);
@@ -24,12 +25,12 @@ public partial class UserDetailsService
         switch (outcome.Status)
         {
             case PasswordResetStatus.UserNotFound:
-                await AuditDeniedAsync(AuditAction.ResetPassword, AuditReasonCode.NotFound, userId, outcome.TargetName,
+                await _audit.AuditDeniedAsync(AuditAction.ResetPassword, AuditReasonCode.NotFound, userId, outcome.TargetName,
                     "User not found.", cancellationToken);
                 return PasswordResetResult.Failed("User not found.");
 
             case PasswordResetStatus.ValidationFailed:
-                await AuditDeniedAsync(AuditAction.ResetPassword, AuditReasonCode.ValidationFailed, userId,
+                await _audit.AuditDeniedAsync(AuditAction.ResetPassword, AuditReasonCode.ValidationFailed, userId,
                     outcome.TargetName,
                     outcome.ErrorMessage!, cancellationToken);
                 return PasswordResetResult.Failed(outcome.ErrorMessage!);
@@ -45,15 +46,16 @@ public partial class UserDetailsService
 
     private async Task<PasswordResetResult> DenyPasswordRequiredAsync(UserId userId, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditAction.ResetPassword, AuditReasonCode.ValidationFailed, userId, userId,
+        await _audit.AuditDeniedAsync(AuditAction.ResetPassword, AuditReasonCode.ValidationFailed, userId, userId,
             "Password is required.", cancellationToken);
         return PasswordResetResult.Failed("Password is required.");
     }
 
     public Task<UserSuspendResult> SuspendUserAsync(UserActionContext context,
         CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.SuspendUser,
+            context.Target.Value,
             context.Target.Value,
             () => SuspendUserCoreAsync(context, cancellationToken),
             cancellationToken);
@@ -66,17 +68,17 @@ public partial class UserDetailsService
         switch (outcome.Status)
         {
             case UserSuspendStatus.UserNotFound:
-                await AuditDeniedAsync(AuditAction.SuspendUser, AuditReasonCode.NotFound, userId, outcome.TargetName,
+                await _audit.AuditDeniedAsync(AuditAction.SuspendUser, AuditReasonCode.NotFound, userId, outcome.TargetName,
                     "User not found.", cancellationToken);
                 return UserSuspendResult.Failed("User not found.");
 
             case UserSuspendStatus.SelfActionBlocked:
-                await AuditDeniedAsync(AuditAction.SuspendUser, AuditReasonCode.SelfAction, userId, outcome.TargetName,
+                await _audit.AuditDeniedAsync(AuditAction.SuspendUser, AuditReasonCode.SelfAction, userId, outcome.TargetName,
                     "Cannot suspend your own account.", cancellationToken);
                 return UserSuspendResult.Failed("You cannot suspend your own account.");
 
             case UserSuspendStatus.ValidationFailed:
-                await AuditDeniedAsync(AuditAction.SuspendUser, AuditReasonCode.ValidationFailed, userId,
+                await _audit.AuditDeniedAsync(AuditAction.SuspendUser, AuditReasonCode.ValidationFailed, userId,
                     outcome.TargetName,
                     "Failed to suspend user.", cancellationToken);
                 return UserSuspendResult.Failed("Failed to suspend user.");
@@ -136,8 +138,9 @@ public partial class UserDetailsService
 
     public Task<UserDeleteResult> DeleteUserAsync(UserActionContext context,
         CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.DeleteUser,
+            context.Target.Value,
             context.Target.Value,
             () => DeleteUserCoreAsync(context, cancellationToken),
             cancellationToken);
@@ -150,17 +153,17 @@ public partial class UserDetailsService
         switch (outcome.Status)
         {
             case UserDeleteStatus.UserNotFound:
-                await AuditDeniedAsync(AuditAction.DeleteUser, AuditReasonCode.NotFound, userId, outcome.TargetName,
+                await _audit.AuditDeniedAsync(AuditAction.DeleteUser, AuditReasonCode.NotFound, userId, outcome.TargetName,
                     "User not found.", cancellationToken);
                 return UserDeleteResult.Failed("User not found.");
 
             case UserDeleteStatus.SelfActionBlocked:
-                await AuditDeniedAsync(AuditAction.DeleteUser, AuditReasonCode.SelfAction, userId, outcome.TargetName,
+                await _audit.AuditDeniedAsync(AuditAction.DeleteUser, AuditReasonCode.SelfAction, userId, outcome.TargetName,
                     "Cannot delete your own account.", cancellationToken);
                 return UserDeleteResult.Failed("You cannot delete your own account.");
 
             case UserDeleteStatus.ValidationFailed:
-                await AuditDeniedAsync(AuditAction.DeleteUser, AuditReasonCode.ValidationFailed, userId,
+                await _audit.AuditDeniedAsync(AuditAction.DeleteUser, AuditReasonCode.ValidationFailed, userId,
                     outcome.TargetName,
                     "Failed to delete user.", cancellationToken);
                 return UserDeleteResult.Failed("Failed to delete user.");
@@ -184,7 +187,7 @@ public partial class UserDetailsService
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(AuditAction.RemoveGrantsOnUserDelete, userId, outcome.TargetName, ex,
+            await _audit.AuditFailedAsync(AuditAction.RemoveGrantsOnUserDelete, userId, outcome.TargetName, ex,
                 cancellationToken);
         }
 

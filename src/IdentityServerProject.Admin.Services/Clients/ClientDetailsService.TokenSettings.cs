@@ -42,7 +42,7 @@ public partial class ClientDetailsService
 
     public Task<AdminMutationResult> UpdateClientTokenSettingsAsync(ClientId clientId,
         ClientTokenSettingsInputModel input, CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.UpdateTokenSettings,
             clientId.Value,
             clientId.Value,
@@ -165,7 +165,7 @@ public partial class ClientDetailsService
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(AuditAction.UpdateTokenSettings, clientId, client.ClientName ?? clientId, ex,
+            await _audit.AuditFailedAsync(AuditAction.UpdateTokenSettings, clientId, client.ClientName ?? clientId, ex,
                 cancellationToken);
             throw;
         }
@@ -174,14 +174,14 @@ public partial class ClientDetailsService
     private async Task<AdminMutationResult> DenyTokenSettingsValidationFailureAsync(
         string clientId, ValidationErrorDictionary errors, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditAction.UpdateTokenSettings, AuditReasonCode.ValidationFailed, clientId, clientId,
+        await _audit.AuditDeniedAsync(AuditAction.UpdateTokenSettings, AuditReasonCode.ValidationFailed, clientId, clientId,
             "Client token settings validation failed.", cancellationToken);
         return AdminMutationResult.ValidationFailure(errors);
     }
 
     private async Task<AdminMutationResult> DenyTokenSettingsClientNotFoundAsync(string clientId, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditAction.UpdateTokenSettings, AuditReasonCode.NotFound, clientId, clientId,
+        await _audit.AuditDeniedAsync(AuditAction.UpdateTokenSettings, AuditReasonCode.NotFound, clientId, clientId,
             $"Client '{clientId}' was not found.", cancellationToken);
         return AdminMutationResult.NotFoundResult();
     }
@@ -189,7 +189,7 @@ public partial class ClientDetailsService
     private async Task<AdminMutationResult> DenyTokenSettingsInvalidConfigurationAsync(
         string clientId, Client client, string validationError, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditAction.UpdateTokenSettings, AuditReasonCode.ValidationFailed, clientId,
+        await _audit.AuditDeniedAsync(AuditAction.UpdateTokenSettings, AuditReasonCode.ValidationFailed, clientId,
             client.ClientName ?? clientId, "Client token settings validation failed.", cancellationToken);
         return AdminMutationResult.ValidationFailure("Input.AccessTokenLifetime", validationError);
     }

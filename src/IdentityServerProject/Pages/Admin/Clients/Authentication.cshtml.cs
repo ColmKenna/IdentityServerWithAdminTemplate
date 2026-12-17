@@ -105,7 +105,7 @@ public class AuthenticationModel(IClientAuthenticationService clientAuthenticati
 
         if (!result.Succeeded)
         {
-            AddErrorsToModelState(result.Errors);
+            ModelState.AddErrors(result.Errors);
             return await ReloadPageAsync(cancellationToken);
         }
 
@@ -140,43 +140,21 @@ public class AuthenticationModel(IClientAuthenticationService clientAuthenticati
 
     private void ValidateInput()
     {
-        if (Input.GrantTypes.Count == 0)
-            ModelState.AddModelError(string.Empty, "At least one grant type must be selected.");
-        else if (Input.GrantTypes.Any(grantType =>
-                     !string.IsNullOrWhiteSpace(grantType) &&
-                     grantType.Trim().Length > ValidationConstants.MaxGrantTypeLength))
-            ModelState.AddModelError(
-                "Input.GrantTypes",
-                $"Grant types cannot exceed {ValidationConstants.MaxGrantTypeLength} characters.");
+        var errors = new ValidationErrorDictionary();
+        ClientAuthenticationValidator.ValidateAndNormalize(
+            Input.GrantTypes,
+            Input.RedirectUris,
+            Input.PostLogoutRedirectUris,
+            Input.CorsOrigins,
+            errors,
+            fieldPrefix: "Input.",
+            requireGrantType: true,
+            validateLogoutUris: true,
+            frontChannelLogoutUri: Input.FrontChannelLogoutUri,
+            backChannelLogoutUri: Input.BackChannelLogoutUri);
 
-        if (UriValidationHelper.GetInvalidHttpUris(Input.RedirectUris, ValidationConstants.MaxClientRedirectUriLength)
-            .Any())
-            ModelState.AddModelError("Input.RedirectUris", "Each Redirect URI must be an absolute HTTP or HTTPS URL.");
-
-        if (UriValidationHelper.GetInvalidHttpUris(Input.PostLogoutRedirectUris,
-                ValidationConstants.MaxClientPostLogoutRedirectUriLength).Any())
-            ModelState.AddModelError("Input.PostLogoutRedirectUris",
-                "Each Post-Logout Redirect URI must be an absolute HTTP or HTTPS URL.");
-
-        if (Input.CorsOrigins
-            .Where(origin => !string.IsNullOrWhiteSpace(origin))
-            .Any(origin =>
-                !UriValidationHelper.TryNormalizeCorsOrigin(origin, ValidationConstants.MaxClientCorsOriginLength,
-                    out _)))
-            ModelState.AddModelError("Input.CorsOrigins",
-                "Each CORS Origin must be an absolute HTTP or HTTPS URL containing only the scheme and authority (no path, query, or fragment).");
-
-        if (!string.IsNullOrWhiteSpace(Input.FrontChannelLogoutUri) &&
-            !UriValidationHelper.IsValidHttpOrHttpsUri(Input.FrontChannelLogoutUri,
-                ValidationConstants.MaxLogoutUriLength))
-            ModelState.AddModelError("Input.FrontChannelLogoutUri",
-                "Front-channel logout URI must be an absolute HTTP or HTTPS URL.");
-
-        if (!string.IsNullOrWhiteSpace(Input.BackChannelLogoutUri) &&
-            !UriValidationHelper.IsValidHttpOrHttpsUri(Input.BackChannelLogoutUri,
-                ValidationConstants.MaxLogoutUriLength))
-            ModelState.AddModelError("Input.BackChannelLogoutUri",
-                "Back-channel logout URI must be an absolute HTTP or HTTPS URL.");
+        if (errors.HasErrors)
+            ModelState.AddErrors(errors);
     }
 
     private async Task<IActionResult> ReloadPageAsync(CancellationToken cancellationToken)
@@ -190,12 +168,5 @@ public class AuthenticationModel(IClientAuthenticationService clientAuthenticati
         HasDrifted = authentication.HasDrifted;
         DriftDetails = authentication.DriftDetails;
         return Page();
-    }
-
-    private void AddErrorsToModelState(IReadOnlyDictionary<string, string[]> errors)
-    {
-        foreach ((string key, string[] messages) in errors)
-            foreach (string message in messages)
-                ModelState.AddModelError(key, message);
     }
 }

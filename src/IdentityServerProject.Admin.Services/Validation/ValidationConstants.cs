@@ -7,7 +7,6 @@ public static class ValidationConstants
     public const int MaxDescriptionLength = 1000;
     public const int MaxSecretDescriptionLength = 1000;
     public const int MaxClientSecretDescriptionLength = 2000;
-    public const int MaxSecretTypeLength = 250;
     public const int MaxScopeNameLength = 200;
     public const int MaxClaimTypeLength = 200;
     public const int MaxClaimValueLength = 2000;

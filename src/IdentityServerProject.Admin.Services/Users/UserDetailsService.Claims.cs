@@ -7,8 +7,9 @@ public partial class UserDetailsService
 {
     public Task<ClaimChangeResult> AddClaimAsync(UserId userId, UserClaim claim,
         CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.AddClaim,
+            userId.Value,
             userId.Value,
             () => AddClaimCoreAsync(userId, claim.Type ?? string.Empty, claim.Value ?? string.Empty, cancellationToken),
             cancellationToken);
@@ -43,19 +44,19 @@ public partial class UserDetailsService
             case ClaimMutationStatus.AlreadyExists:
                 {
                     const string message = "This exact claim is already assigned to the user.";
-                    await AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, userId,
+                    await _audit.AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, userId,
                         outcome.TargetName,
                         message, cancellationToken);
                     return ClaimChangeResult.Failed(message);
                 }
 
             case ClaimMutationStatus.UserNotFound:
-                await AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.NotFound, userId, outcome.TargetName,
+                await _audit.AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.NotFound, userId, outcome.TargetName,
                     "User not found.", cancellationToken);
                 return ClaimChangeResult.Failed("User not found.");
 
             case ClaimMutationStatus.ValidationFailed:
-                await AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, userId,
+                await _audit.AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, userId,
                     outcome.TargetName,
                     outcome.ErrorMessage!, cancellationToken);
                 return ClaimChangeResult.Failed(outcome.ErrorMessage!);
@@ -72,7 +73,7 @@ public partial class UserDetailsService
     private async Task<ClaimChangeResult> DenyClaimTypeTooLongAsync(UserId userId, CancellationToken cancellationToken)
     {
         string message = $"Claim type cannot exceed {ValidationConstants.MaxClaimTypeLength} characters.";
-        await AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, userId, userId,
+        await _audit.AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, userId, userId,
             message, cancellationToken);
         return ClaimChangeResult.Failed(message);
     }
@@ -80,7 +81,7 @@ public partial class UserDetailsService
     private async Task<ClaimChangeResult> DenyClaimValueRequiredAsync(UserId userId, CancellationToken cancellationToken)
     {
         const string message = "Claim value is required.";
-        await AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, userId, userId,
+        await _audit.AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, userId, userId,
             message, cancellationToken);
         return ClaimChangeResult.Failed(message);
     }
@@ -88,7 +89,7 @@ public partial class UserDetailsService
     private async Task<ClaimChangeResult> DenyClaimValueTooLongAsync(UserId userId, CancellationToken cancellationToken)
     {
         string message = $"Claim value cannot exceed {ValidationConstants.MaxClaimValueLength} characters.";
-        await AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, userId, userId,
+        await _audit.AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, userId, userId,
             message, cancellationToken);
         return ClaimChangeResult.Failed(message);
     }
@@ -98,15 +99,16 @@ public partial class UserDetailsService
         string message =
             $"'{type}' is a reserved claim type and cannot be assigned here. Roles are granted on the Roles tab; " +
             "identity and security claims are issued by the framework.";
-        await AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ReservedClaimType, userId, userId,
+        await _audit.AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ReservedClaimType, userId, userId,
             message, cancellationToken);
         return ClaimChangeResult.Failed(message);
     }
 
     public Task<ClaimChangeResult> RemoveClaimAsync(UserId userId, UserClaim claim,
         CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.RemoveClaim,
+            userId.Value,
             userId.Value,
             () => RemoveClaimCoreAsync(userId, claim.Type ?? string.Empty, claim.Value ?? string.Empty,
                 cancellationToken),
@@ -126,12 +128,12 @@ public partial class UserDetailsService
         switch (outcome.Status)
         {
             case ClaimMutationStatus.UserNotFound:
-                await AuditDeniedAsync(AuditAction.RemoveClaim, AuditReasonCode.NotFound, userId, outcome.TargetName,
+                await _audit.AuditDeniedAsync(AuditAction.RemoveClaim, AuditReasonCode.NotFound, userId, outcome.TargetName,
                     "User not found.", cancellationToken);
                 return ClaimChangeResult.Failed("User not found.");
 
             case ClaimMutationStatus.ValidationFailed:
-                await AuditDeniedAsync(AuditAction.RemoveClaim, AuditReasonCode.ValidationFailed, userId,
+                await _audit.AuditDeniedAsync(AuditAction.RemoveClaim, AuditReasonCode.ValidationFailed, userId,
                     outcome.TargetName,
                     outcome.ErrorMessage!, cancellationToken);
                 return ClaimChangeResult.Failed(outcome.ErrorMessage!);
@@ -147,7 +149,7 @@ public partial class UserDetailsService
 
     private async Task<ClaimChangeResult> DenyClaimTypeRequiredAsync(AuditAction action, UserId userId, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(action, AuditReasonCode.ValidationFailed, userId, userId,
+        await _audit.AuditDeniedAsync(action, AuditReasonCode.ValidationFailed, userId, userId,
             "Claim type is required.", cancellationToken);
         return ClaimChangeResult.Failed("Claim type is required.");
     }

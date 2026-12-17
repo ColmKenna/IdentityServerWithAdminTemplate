@@ -101,7 +101,7 @@ public class TokenSettingsModel(IClientTokenSettingsService clientTokenSettingsS
 
         if (!result.Succeeded)
         {
-            AddErrorsToModelState(result.Errors);
+            ModelState.AddErrors(result.Errors);
             ActiveTabIndex = result.Errors.Keys.Any(key =>
                 key.StartsWith("Input.RequireConsent", StringComparison.Ordinal) ||
                 key.StartsWith("Input.AllowOfflineAccess", StringComparison.Ordinal))
@@ -136,12 +136,5 @@ public class TokenSettingsModel(IClientTokenSettingsService clientTokenSettingsS
 
         ClientNameDisplay = settings.ClientName;
         return Page();
-    }
-
-    private void AddErrorsToModelState(IReadOnlyDictionary<string, string[]> errors)
-    {
-        foreach ((string key, string[] messages) in errors)
-            foreach (string message in messages)
-                ModelState.AddModelError(key, message);
     }
 }
