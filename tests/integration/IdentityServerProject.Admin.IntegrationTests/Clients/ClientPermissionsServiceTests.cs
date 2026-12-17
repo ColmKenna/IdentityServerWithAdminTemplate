@@ -306,4 +306,182 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
                 persisted.AllowedScopes.Select(scope => scope.Scope).OrderBy(scope => scope));
         });
     }
+
+    [Fact]
+    public async Task GetClientPermissionsAsync_M2MClient_SkipsIdentityResourcesQueryAndExecutesFourReadCommands()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        await SeedScopesAsync(tag);
+
+        string clientId = $"{tag}-m2m-read-count";
+        await SeedClientAsync(new ClientModel
+        {
+            ClientId = clientId,
+            ClientName = "M2M Read Count Client",
+            AllowedGrantTypes = new List<string> { "client_credentials" },
+            AllowedScopes = new List<string> { $"{tag}.read" }
+        });
+
+        _factory.ConfigurationCommands.Reset();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientPermissionsService service = sp.GetRequiredService<IClientPermissionsService>();
+            ClientPermissionsModel? result = await service.GetClientPermissionsAsync(ClientId.Create(clientId));
+
+            Assert.NotNull(result);
+            Assert.False(result!.IsInteractive);
+            Assert.Empty(result.AvailableIdentityScopes);
+            Assert.Contains($"{tag}.read", result.AvailableApiScopes);
+        });
+
+        Assert.Equal(4, _factory.ConfigurationCommands.ReadCount);
+        Assert.DoesNotContain(
+            _factory.ConfigurationCommands.Commands,
+            cmd => cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task UpdateClientPermissionsAsync_UsesTargetedSqlWhereInPredicates_ForIdentityAndApiScopes()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        await SeedScopesAsync(tag);
+
+        string clientId = $"{tag}-targeted-sql";
+        await SeedClientAsync(new ClientModel
+        {
+            ClientId = clientId,
+            ClientName = "Targeted SQL Client",
+            AllowedGrantTypes = new List<string> { "authorization_code" },
+            AllowedScopes = new List<string> { "openid" }
+        });
+
+        _factory.ConfigurationCommands.Reset();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientPermissionsService service = sp.GetRequiredService<IClientPermissionsService>();
+            AdminMutationResult result = await service.UpdateClientPermissionsAsync(
+                ClientId.Create(clientId),
+                ScopeSet.FromStrings(new[] { "openid", $"{tag}.read", $"{tag}.write" }));
+
+            Assert.True(result.Succeeded, result.ErrorMessage);
+        });
+
+        string[] identityQueries = _factory.ConfigurationCommands.Commands
+            .Where(cmd => cmd.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
+                          && cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        string[] apiScopeQueries = _factory.ConfigurationCommands.Commands
+            .Where(cmd => cmd.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
+                          && cmd.Contains("ApiScopes", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        Assert.Single(identityQueries);
+        Assert.Contains("WHERE", identityQueries[0], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("IN (", identityQueries[0], StringComparison.OrdinalIgnoreCase);
+
+        Assert.Single(apiScopeQueries);
+        Assert.Contains("WHERE", apiScopeQueries[0], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("IN (", apiScopeQueries[0], StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task UpdateClientPermissionsAsync_M2MWithEmptyScopes_SkipsAllScopeTableQueries()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        await SeedScopesAsync(tag);
+
+        string clientId = $"{tag}-m2m-empty-scopes";
+        await SeedClientAsync(new ClientModel
+        {
+            ClientId = clientId,
+            ClientName = "M2M Empty Scopes Client",
+            AllowedGrantTypes = new List<string> { "client_credentials" },
+            AllowedScopes = new List<string> { $"{tag}.read" }
+        });
+
+        _factory.ConfigurationCommands.Reset();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientPermissionsService service = sp.GetRequiredService<IClientPermissionsService>();
+            AdminMutationResult result = await service.UpdateClientPermissionsAsync(
+                ClientId.Create(clientId),
+                ScopeSet.Empty);
+
+            Assert.True(result.Succeeded, result.ErrorMessage);
+        });
+
+        Assert.DoesNotContain(
+            _factory.ConfigurationCommands.Commands,
+            cmd => cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(
+            _factory.ConfigurationCommands.Commands,
+            cmd => cmd.Contains("ApiScopes", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task UpdateClientPermissionsAsync_ScopeLookupIsOrdinalCaseSensitive()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        await SeedScopesAsync(tag);
+
+        string clientId = $"{tag}-case-sensitive";
+        await SeedClientAsync(new ClientModel
+        {
+            ClientId = clientId,
+            ClientName = "Case Sensitive Client",
+            AllowedGrantTypes = new List<string> { "authorization_code" },
+            AllowedScopes = new List<string> { "openid" }
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientPermissionsService service = sp.GetRequiredService<IClientPermissionsService>();
+            AdminMutationResult result = await service.UpdateClientPermissionsAsync(
+                ClientId.Create(clientId),
+                ScopeSet.FromStrings(new[] { "OPENID", $"{tag}.READ" }));
+
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.True(result.Errors.TryGetValue("Input.AllowedScopes", out string[]? messages));
+            Assert.Contains($"Unknown scope(s): OPENID, {tag}.READ.", messages!);
+        });
+    }
+
+    [Fact]
+    public async Task UpdateClientPermissionsAsync_InteractiveClientWithoutConfiguredOpenId_ReturnsExactError()
+    {
+        using var isolatedFactory = new AdminWebFactory();
+        string tag = Guid.NewGuid().ToString("N");
+        string clientId = $"{tag}-missing-openid";
+
+        await isolatedFactory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            configDb.ApiScopes.Add(new ApiScopeModel($"{tag}.read", "Read Access").ToEntity());
+            configDb.Clients.Add(new ClientModel
+            {
+                ClientId = clientId,
+                ClientName = "Missing OpenId Client",
+                RequireClientSecret = false,
+                RequirePkce = true,
+                AllowedGrantTypes = new List<string> { "authorization_code" },
+                RedirectUris = new List<string> { "https://example.com/callback" }
+            }.ToEntity());
+            await configDb.SaveChangesAsync();
+        });
+
+        await isolatedFactory.RunInScopeAsync(async sp =>
+        {
+            IClientPermissionsService service = sp.GetRequiredService<IClientPermissionsService>();
+            AdminMutationResult result = await service.UpdateClientPermissionsAsync(
+                ClientId.Create(clientId),
+                ScopeSet.FromStrings(new[] { $"{tag}.read" }));
+
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.True(result.Errors.TryGetValue("Input.AllowedScopes", out string[]? messages));
+            Assert.Contains("The required 'openid' identity resource is not configured.", messages!);
+        });
+    }
 }

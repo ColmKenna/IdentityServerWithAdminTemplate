@@ -285,9 +285,6 @@ public partial class ClientCreateService(
 
         // Validate scopes against the durable resource sets. Never invent fallback scopes:
         // a name absent from both stores must be rejected rather than becoming active later.
-        var validSystemScopes =
-            new HashSet<string>(await GetAvailableScopesAsync(cancellationToken), StringComparer.Ordinal);
-
         List<string> scopes = input.AllowedScopes?
             .Where(s => !string.IsNullOrWhiteSpace(s))
             .Select(s => s.Trim())
@@ -297,8 +294,9 @@ public partial class ClientCreateService(
         if (scopes.Any(scope => scope.Length > ValidationConstants.MaxScopeNameLength))
             errors.AddError("AllowedScopes",
                 $"Scopes cannot exceed {ValidationConstants.MaxScopeNameLength} characters.");
-        else
+        else if (scopes.Count > 0)
         {
+            HashSet<string> validSystemScopes = await FindExistingScopesAsync(scopes, cancellationToken);
             string? unknownScope = scopes.FirstOrDefault(scope => !validSystemScopes.Contains(scope));
             if (unknownScope is not null)
                 errors.AddError("AllowedScopes",
@@ -358,11 +356,12 @@ public partial class ClientCreateService(
 
         if (scopes.Count == 0 && input.SelectedPreset != "m2m")
         {
-            if (!validSystemScopes.Contains("openid"))
+            HashSet<string> defaultScopes = await FindExistingScopesAsync(["openid", "profile"], cancellationToken);
+            if (!defaultScopes.Contains("openid"))
                 return await DenyMissingOpenIdAsync(clientId!, clientName!, cancellationToken);
 
             scopes.Add("openid");
-            if (validSystemScopes.Contains("profile")) scopes.Add("profile");
+            if (defaultScopes.Contains("profile")) scopes.Add("profile");
         }
 
         foreach (string scope in scopes) client.AllowedScopes.Add(new ClientScope { Scope = scope });
@@ -411,6 +410,39 @@ public partial class ClientCreateService(
             await AuditFailedAsync(clientId!, clientName!, ex, cancellationToken);
             throw;
         }
+    }
+
+    private async Task<HashSet<string>> FindExistingScopesAsync(
+        IReadOnlyList<string> lookupNames,
+        CancellationToken cancellationToken)
+    {
+        if (lookupNames.Count == 0)
+            return new HashSet<string>(StringComparer.Ordinal);
+
+        var existingScopes = new HashSet<string>(
+            await _configurationDbContext.IdentityResources
+                .AsNoTracking()
+                .Where(i => lookupNames.Contains(i.Name))
+                .Select(i => i.Name)
+                .ToListAsync(cancellationToken),
+            StringComparer.Ordinal);
+
+        List<string> remainingScopes = lookupNames
+            .Where(scope => !existingScopes.Contains(scope))
+            .ToList();
+
+        if (remainingScopes.Count > 0)
+        {
+            List<string> apiScopes = await _configurationDbContext.ApiScopes
+                .AsNoTracking()
+                .Where(a => remainingScopes.Contains(a.Name))
+                .Select(a => a.Name)
+                .ToListAsync(cancellationToken);
+
+            existingScopes.UnionWith(apiScopes);
+        }
+
+        return existingScopes;
     }
 
     private async Task<ClientCreateResult> ExecuteAuditedAsync(
