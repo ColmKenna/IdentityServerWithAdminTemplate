@@ -405,4 +405,7 @@ public sealed class AdminNavigationState(string? currentPage)
 
     public string ItemClass(string sectionPrefix) =>
         IsActiveSection(sectionPrefix) ? "nav-item active" : "nav-item";
+
+    public string? AriaCurrent(string sectionPrefix) =>
+        IsActiveSection(sectionPrefix) ? "page" : null;
 }

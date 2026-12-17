@@ -44,7 +44,10 @@ else
                     </span>
                     @if (note.SyncStatus == SyncStatus.Pending)
                     {
-                        <span class="pending-dot" title="Not synced yet" aria-label="Not synced yet"></span>
+                        <span class="pending-badge">
+                            <span class="pending-dot" aria-hidden="true"></span>
+                            <span>Not synced</span>
+                        </span>
                     }
                 </a>
             </li>
@@ -52,7 +55,7 @@ else
     </ul>
 }
 
-<a class="fab" href="notes/new" aria-label="Add note">＋</a>
+<a class="fab" href="notes/new" aria-label="Add note"><span aria-hidden="true">＋</span></a>
 
 @code {
     private IReadOnlyList<Note>? notes;

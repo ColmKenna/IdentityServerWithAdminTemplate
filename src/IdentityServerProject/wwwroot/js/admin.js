@@ -20,13 +20,73 @@ function initializeSidebar() {
     const storageKey = 'admin_sidebar_collapsed';
     document.documentElement.classList.remove('sidebar-collapsed-preload');
 
-    function setCollapsed(collapsed) {
+    const burger = document.getElementById('burger');
+    const sidebar = document.getElementById('sidebar');
+    const sidebarClose = document.getElementById('sidebarClose');
+    const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+    const header = document.querySelector('header.header');
+    const main = document.querySelector('main.main');
+
+    function isMobileViewport() {
+        return window.innerWidth <= MOBILE_BREAKPOINT;
+    }
+
+    function setInert(element, value) {
+        if (!element) {
+            return;
+        }
+
+        element.inert = value;
+        if (value) {
+            element.setAttribute('inert', '');
+        } else {
+            element.removeAttribute('inert');
+        }
+    }
+
+    // One path for every desktop collapse, mobile open/close, and resize
+    // transition so CSS classes, aria-expanded, and inert stay in lockstep.
+    function syncSidebarState() {
+        if (isMobileViewport()) {
+            const open = document.body.classList.contains('sidebar-open');
+            burger?.setAttribute('aria-expanded', String(open));
+            setInert(sidebar, !open);
+            setInert(header, open);
+            setInert(main, open);
+            return;
+        }
+
+        document.body.classList.remove('sidebar-open');
+        const expanded = !document.body.classList.contains('collapsed');
+        burger?.setAttribute('aria-expanded', String(expanded));
+        setInert(sidebar, false);
+        setInert(header, false);
+        setInert(main, false);
+    }
+
+    function setDesktopCollapsed(collapsed) {
         document.body.classList.toggle('collapsed', collapsed);
         document.documentElement.classList.remove('sidebar-collapsed-preload');
 
         try {
             localStorage.setItem(storageKey, String(collapsed));
         } catch {
+        }
+
+        syncSidebarState();
+    }
+
+    function setMobileOpen(open, {returnFocus = false} = {}) {
+        document.body.classList.toggle('sidebar-open', open);
+        syncSidebarState();
+
+        if (open) {
+            const focusTarget = sidebarClose
+                || sidebar?.querySelector('a, button, [tabindex]:not([tabindex="-1"])')
+                || sidebar;
+            focusTarget?.focus();
+        } else if (returnFocus) {
+            burger?.focus();
         }
     }
 
@@ -37,12 +97,43 @@ function initializeSidebar() {
     } catch {
     }
 
-    const burger = document.getElementById('burger');
+    syncSidebarState();
+
     if (burger) {
         burger.addEventListener('click', () => {
-            setCollapsed(!document.body.classList.contains('collapsed'));
+            if (isMobileViewport()) {
+                setMobileOpen(!document.body.classList.contains('sidebar-open'), {returnFocus: true});
+            } else {
+                setDesktopCollapsed(!document.body.classList.contains('collapsed'));
+            }
         });
     }
+
+    if (sidebarClose) {
+        sidebarClose.addEventListener('click', () => {
+            if (document.body.classList.contains('sidebar-open')) {
+                setMobileOpen(false, {returnFocus: true});
+            }
+        });
+    }
+
+    if (sidebarBackdrop) {
+        sidebarBackdrop.addEventListener('click', () => {
+            if (document.body.classList.contains('sidebar-open')) {
+                setMobileOpen(false, {returnFocus: true});
+            }
+        });
+    }
+
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !isMobileViewport() || !document.body.classList.contains('sidebar-open')) {
+            return;
+        }
+
+        setMobileOpen(false, {returnFocus: true});
+    });
+
+    window.addEventListener('resize', syncSidebarState);
 
     return {burger};
 }
@@ -89,15 +180,59 @@ function initializeUserMenu() {
 }
 
 function initializeTooltips(burger) {
+    const tooltipId = 'sidebar-tooltip';
+    const hideDelayMs = 120;
     const tooltip = document.createElement('div');
+    tooltip.id = tooltipId;
     tooltip.className = 'tip';
+    tooltip.setAttribute('role', 'tooltip');
     document.body.appendChild(tooltip);
 
-    let tooltipTarget;
+    let tooltipTarget = null;
+    let hideTimer = null;
+
+    function cancelHide() {
+        if (hideTimer !== null) {
+            window.clearTimeout(hideTimer);
+            hideTimer = null;
+        }
+    }
+
+    function setDescribedBy(element) {
+        const current = element.getAttribute('aria-describedby');
+        const ids = current ? current.split(/\s+/).filter(Boolean) : [];
+        if (!ids.includes(tooltipId)) {
+            ids.push(tooltipId);
+            element.setAttribute('aria-describedby', ids.join(' '));
+        }
+    }
+
+    function clearDescribedBy(element) {
+        const current = element.getAttribute('aria-describedby');
+        if (!current) {
+            return;
+        }
+
+        const remaining = current.split(/\s+/).filter(id => id && id !== tooltipId);
+        if (remaining.length > 0) {
+            element.setAttribute('aria-describedby', remaining.join(' '));
+        } else {
+            element.removeAttribute('aria-describedby');
+        }
+    }
 
     function hideTooltip() {
+        cancelHide();
         tooltip.classList.remove('show');
-        tooltipTarget = null;
+        if (tooltipTarget) {
+            clearDescribedBy(tooltipTarget);
+            tooltipTarget = null;
+        }
+    }
+
+    function scheduleHide() {
+        cancelHide();
+        hideTimer = window.setTimeout(hideTooltip, hideDelayMs);
     }
 
     function showTooltip(target) {
@@ -105,8 +240,14 @@ function initializeTooltips(burger) {
             return;
         }
 
+        cancelHide();
+        if (tooltipTarget && tooltipTarget !== target) {
+            clearDescribedBy(tooltipTarget);
+        }
+
         tooltipTarget = target;
         tooltip.textContent = target.dataset.tip;
+        setDescribedBy(target);
 
         const targetBounds = target.getBoundingClientRect();
         tooltip.style.top = `${targetBounds.top + targetBounds.height / 2 - tooltip.offsetHeight / 2}px`;
@@ -116,9 +257,18 @@ function initializeTooltips(burger) {
 
     document.querySelectorAll('[data-tip]').forEach(element => {
         element.addEventListener('mouseenter', () => showTooltip(element));
-        element.addEventListener('mouseleave', hideTooltip);
+        element.addEventListener('mouseleave', scheduleHide);
         element.addEventListener('focus', () => showTooltip(element));
         element.addEventListener('blur', hideTooltip);
+    });
+
+    tooltip.addEventListener('mouseenter', cancelHide);
+    tooltip.addEventListener('mouseleave', scheduleHide);
+
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && tooltip.classList.contains('show')) {
+            hideTooltip();
+        }
     });
 
     if (burger) {
@@ -126,6 +276,11 @@ function initializeTooltips(burger) {
     }
 
     document.querySelector('.sidebar-scroll')?.addEventListener('scroll', hideTooltip);
+    window.addEventListener('resize', () => {
+        if (window.innerWidth <= MOBILE_BREAKPOINT) {
+            hideTooltip();
+        }
+    });
 }
 
 function initializeScopeDeletionDialog() {
