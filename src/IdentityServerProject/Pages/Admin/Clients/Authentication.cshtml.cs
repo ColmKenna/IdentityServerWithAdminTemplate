@@ -105,7 +105,7 @@ public class AuthenticationModel(IClientAuthenticationService clientAuthenticati
 
         if (!result.Succeeded)
         {
-            AddErrorsToModelState(result.Errors);
+            ModelState.AddErrors(result.Errors);
             return await ReloadPageAsync(cancellationToken);
         }
 
@@ -190,12 +190,5 @@ public class AuthenticationModel(IClientAuthenticationService clientAuthenticati
         HasDrifted = authentication.HasDrifted;
         DriftDetails = authentication.DriftDetails;
         return Page();
-    }
-
-    private void AddErrorsToModelState(IReadOnlyDictionary<string, string[]> errors)
-    {
-        foreach ((string key, string[] messages) in errors)
-            foreach (string message in messages)
-                ModelState.AddModelError(key, message);
     }
 }
