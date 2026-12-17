@@ -37,7 +37,8 @@ public sealed class EfIdentityUserAdministrationStore(
         DateTimeOffset now = DateTimeOffset.UtcNow;
 
         List<UserListItem> items = await dbQuery
-            .OrderBy(u => u.UserName)
+            .OrderBy(u => u.NormalizedUserName)
+            .ThenBy(u => u.Id)
             .Skip(pagination.Skip)
             .Take(pagination.PageSize)
             .Select(u => new UserListItem
@@ -538,7 +539,8 @@ public sealed class EfIdentityUserAdministrationStore(
 
     private static IQueryable<ApplicationUser> ApplyFilter(IQueryable<ApplicationUser> query, string? filter)
     {
-        if (string.IsNullOrWhiteSpace(filter)) return query;
+        if (string.IsNullOrWhiteSpace(filter))
+            return query.Where(u => u.NormalizedUserName != null);
 
         string? escaped = LikeExtensions.EscapeLikePattern(filter.Trim().ToUpperInvariant());
         string pattern = $"%{escaped}%";
