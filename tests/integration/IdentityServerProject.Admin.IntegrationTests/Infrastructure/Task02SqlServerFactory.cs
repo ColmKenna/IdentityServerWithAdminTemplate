@@ -75,6 +75,7 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        builder.UseSetting("AllowedHosts", "localhost");
         builder.UseSetting("ConnectionStrings:IdentityDb", IdentityConnectionString);
         builder.UseSetting("ConnectionStrings:IdentityConfigDb", ConfigurationConnectionString);
         builder.UseSetting("ConnectionStrings:IdentityOperationalDb", OperationalConnectionString);
