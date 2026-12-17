@@ -411,4 +411,183 @@ public class ClientCreateServiceTests : IClassFixture<AdminWebFactory>
             Assert.Equal("Existing target", target.ClientName);
         });
     }
+
+    [Fact]
+    public async Task CreateClientAsync_UsesTargetedSqlWhereInPredicates_ForIdentityAndApiScopes()
+    {
+        await SeedIdentityScopesAsync();
+        string tag = Guid.NewGuid().ToString("N");
+        string apiScope1 = $"{tag}.api.read";
+        string apiScope2 = $"{tag}.api.write";
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
+            db.ApiScopes.Add(new Duende.IdentityServer.Models.ApiScope(apiScope1, "Read").ToEntity());
+            db.ApiScopes.Add(new Duende.IdentityServer.Models.ApiScope(apiScope2, "Write").ToEntity());
+            await db.SaveChangesAsync();
+        });
+
+        _factory.ConfigurationCommands.Reset();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientCreateService service = sp.GetRequiredService<IClientCreateService>();
+            ClientCreateResult result = await service.CreateClientAsync(new ClientCreateInputModel
+            {
+                ClientId = $"targeted-create-{tag}",
+                ClientName = "Targeted Create Client",
+                SelectedPreset = "web",
+                RequirePkce = true,
+                RequireClientSecret = false,
+                GrantTypes = new List<string> { "authorization_code" },
+                RedirectUris = new List<string> { "https://localhost:5001/signin-oidc" },
+                AllowedScopes = new List<string> { "openid", apiScope1, apiScope2 }
+            });
+
+            Assert.True(result.Success, result.ErrorMessage);
+        });
+
+        string[] identityQueries = _factory.ConfigurationCommands.Commands
+            .Where(cmd => cmd.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
+                          && cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        string[] apiScopeQueries = _factory.ConfigurationCommands.Commands
+            .Where(cmd => cmd.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
+                          && cmd.Contains("ApiScopes", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        Assert.Single(identityQueries);
+        Assert.Contains("WHERE", identityQueries[0], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("IN (", identityQueries[0], StringComparison.OrdinalIgnoreCase);
+
+        Assert.Single(apiScopeQueries);
+        Assert.Contains("WHERE", apiScopeQueries[0], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("IN (", apiScopeQueries[0], StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CreateClientAsync_M2MWithEmptyScopes_SkipsAllScopeQueries()
+    {
+        await SeedIdentityScopesAsync();
+        string clientId = $"m2m-empty-scopes-{Guid.NewGuid():N}";
+
+        _factory.ConfigurationCommands.Reset();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientCreateService service = sp.GetRequiredService<IClientCreateService>();
+            ClientCreateResult result = await service.CreateClientAsync(new ClientCreateInputModel
+            {
+                ClientId = clientId,
+                ClientName = "M2M Empty Scopes",
+                SelectedPreset = "m2m",
+                RequirePkce = false,
+                RequireClientSecret = true,
+                GrantTypes = new List<string> { "client_credentials" },
+                AllowedScopes = new List<string>()
+            });
+
+            Assert.True(result.Success, result.ErrorMessage);
+        });
+
+        Assert.DoesNotContain(
+            _factory.ConfigurationCommands.Commands,
+            cmd => cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(
+            _factory.ConfigurationCommands.Commands,
+            cmd => cmd.Contains("ApiScopes", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task CreateClientAsync_OverlongScope_SkipsAllScopeQueries()
+    {
+        await SeedIdentityScopesAsync();
+        string clientId = $"overlong-scope-{Guid.NewGuid():N}";
+
+        _factory.ConfigurationCommands.Reset();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientCreateService service = sp.GetRequiredService<IClientCreateService>();
+            ClientCreateResult result = await service.CreateClientAsync(new ClientCreateInputModel
+            {
+                ClientId = clientId,
+                ClientName = "Overlong Scope Client",
+                SelectedPreset = "web",
+                RequirePkce = true,
+                RequireClientSecret = false,
+                GrantTypes = new List<string> { "authorization_code" },
+                RedirectUris = new List<string> { "https://localhost:5001/signin-oidc" },
+                AllowedScopes = new List<string> { new('s', ValidationConstants.MaxScopeNameLength + 1) }
+            });
+
+            Assert.False(result.Success);
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.True(result.Errors.ContainsKey("AllowedScopes"));
+        });
+
+        Assert.DoesNotContain(
+            _factory.ConfigurationCommands.Commands,
+            cmd => cmd.Contains("IdentityResources", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(
+            _factory.ConfigurationCommands.Commands,
+            cmd => cmd.Contains("ApiScopes", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task CreateClientAsync_ScopeLookupIsOrdinalCaseSensitive_AndAggregatesValidationErrors()
+    {
+        await SeedIdentityScopesAsync();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientCreateService service = sp.GetRequiredService<IClientCreateService>();
+            ClientCreateResult result = await service.CreateClientAsync(new ClientCreateInputModel
+            {
+                ClientId = string.Empty,
+                ClientName = "Case Sensitive Create Client",
+                SelectedPreset = "web",
+                RequirePkce = true,
+                RequireClientSecret = false,
+                GrantTypes = new List<string> { "authorization_code" },
+                RedirectUris = new List<string> { "https://localhost:5001/signin-oidc" },
+                AllowedScopes = new List<string> { "OPENID" }
+            });
+
+            Assert.False(result.Success);
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.True(result.Errors.ContainsKey("ClientId"));
+            Assert.True(result.Errors.TryGetValue("AllowedScopes", out string[]? scopeErrors));
+            Assert.Contains("Scope 'OPENID' is not a valid API scope or identity resource.", scopeErrors!);
+        });
+    }
+
+    [Fact]
+    public async Task CreateClientAsync_NonM2MWithEmptyScopesAndMissingOpenId_ReturnsExactError()
+    {
+        using var isolatedFactory = new AdminWebFactory();
+        string clientId = $"missing-openid-create-{Guid.NewGuid():N}";
+
+        await isolatedFactory.RunInScopeAsync(async sp =>
+        {
+            IClientCreateService service = sp.GetRequiredService<IClientCreateService>();
+            ClientCreateResult result = await service.CreateClientAsync(new ClientCreateInputModel
+            {
+                ClientId = clientId,
+                ClientName = "Missing OpenId Create Client",
+                SelectedPreset = "web",
+                RequirePkce = true,
+                RequireClientSecret = false,
+                GrantTypes = new List<string> { "authorization_code" },
+                RedirectUris = new List<string> { "https://localhost:5001/signin-oidc" },
+                AllowedScopes = new List<string>()
+            });
+
+            Assert.False(result.Success);
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.True(result.Errors.TryGetValue("AllowedScopes", out string[]? scopeErrors));
+            Assert.Contains("The required 'openid' identity resource is not configured.", scopeErrors!);
+        });
+    }
 }
