@@ -49,3 +49,13 @@ jobs:
       # by build-and-test above) inside a renamed copy.
       - name: Verify clone-and-rename script
         run: pwsh -File scripts/tests/test-rename.ps1 -SkipTests
+
+  contrast-check:
+    name: CSS Contrast Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify WCAG 2.2 Level AA color contrast
+        run: python3 scripts/tests/check-contrast.py
