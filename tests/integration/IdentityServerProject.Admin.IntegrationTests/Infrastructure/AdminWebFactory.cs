@@ -49,6 +49,7 @@ public class AdminWebFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        builder.UseSetting("AllowedHosts", "localhost");
 
         _connection = new SqliteConnection("DataSource=:memory:");
         _connection.Open();

@@ -1,10 +1,12 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using IdentityServerProject.Admin.IntegrationTests.Infrastructure;
+using IdentityServerProject.Services.AuditLogs;
 using IdentityServerProject.Services.Clients;
 using IdentityServerProject.Services.Grants;
 using IdentityServerProject.Services.Users;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 namespace IdentityServerProject.Admin.IntegrationTests.Grants;
 
@@ -279,6 +281,73 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
             Assert.Equal(3, page1.TotalCount);
             Assert.Equal(new[] { third.Key, second.Key }, page1.Items.Select(i => i.Key.Value).ToArray());
             Assert.Equal(new[] { first.Key }, page2.Items.Select(i => i.Key.Value).ToArray());
+        });
+    }
+
+    [Fact]
+    public async Task GetGrantsAsync_UsesInjectedTimeProviderForExpirationFormattingAndStatus()
+    {
+        string tag = $"grant-time-{Guid.NewGuid():N}";
+        string subjectId = $"{tag}-subject";
+        var start = new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+        var fakeTime = new FakeTimeProvider(start);
+
+        PersistedGrant expiringGrant = new()
+        {
+            Key = $"{tag}-expiring",
+            Type = "refresh_token",
+            ClientId = $"{tag}-client",
+            SubjectId = subjectId,
+            CreationTime = start.AddHours(-1).UtcDateTime,
+            Expiration = start.AddHours(2).UtcDateTime,
+            Data = "{}"
+        };
+
+        PersistedGrant nonExpiringGrant = new()
+        {
+            Key = $"{tag}-never",
+            Type = "user_consent",
+            ClientId = $"{tag}-client",
+            SubjectId = subjectId,
+            CreationTime = start.AddHours(-2).UtcDateTime,
+            Expiration = null,
+            Data = "{}"
+        };
+
+        await SeedAsync(new[] { expiringGrant, nonExpiringGrant });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var service = new GrantListService(
+                sp.GetRequiredService<PersistedGrantDbContext>(),
+                sp.GetRequiredService<ConfigurationDbContext>(),
+                sp.GetRequiredService<IAuditWriter>(),
+                fakeTime);
+
+            ListResult<GrantListItem> before = await service.GetGrantsAsync(
+                new GrantFilter(SubjectId: UserId.Create(subjectId)),
+                Pagination.From(1, 10));
+
+            GrantListItem expiringBefore = before.Items.Single(i => i.Key.Value == expiringGrant.Key);
+            GrantListItem neverBefore = before.Items.Single(i => i.Key.Value == nonExpiringGrant.Key);
+            Assert.False(expiringBefore.IsExpired);
+            Assert.Equal("in 2 hours", expiringBefore.ExpirationFormatted);
+            Assert.False(neverBefore.IsExpired);
+            Assert.Equal("Never", neverBefore.ExpirationFormatted);
+
+            // Advance to exact expiration boundary
+            fakeTime.Advance(TimeSpan.FromHours(2));
+
+            ListResult<GrantListItem> atBoundary = await service.GetGrantsAsync(
+                new GrantFilter(SubjectId: UserId.Create(subjectId)),
+                Pagination.From(1, 10));
+
+            GrantListItem expiringAtBoundary = atBoundary.Items.Single(i => i.Key.Value == expiringGrant.Key);
+            GrantListItem neverAtBoundary = atBoundary.Items.Single(i => i.Key.Value == nonExpiringGrant.Key);
+            Assert.True(expiringAtBoundary.IsExpired);
+            Assert.Equal("Expired", expiringAtBoundary.ExpirationFormatted);
+            Assert.False(neverAtBoundary.IsExpired);
+            Assert.Equal("Never", neverAtBoundary.ExpirationFormatted);
         });
     }
 }

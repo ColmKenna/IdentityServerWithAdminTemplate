@@ -44,7 +44,7 @@ public partial class UserDetailsService
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(AuditAction.RevokeUserAccess, userId, targetName, ex, cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.RevokeUserAccess, userId, targetName, ex, cancellationToken);
             throw;
         }
 
@@ -117,7 +117,7 @@ public partial class UserDetailsService
 
     private async Task<UserAccessRevokeResult> DenyRevokeAccessUserNotFoundAsync(UserId userId, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditAction.RevokeUserAccess, AuditReasonCode.NotFound, userId, userId,
+        await _audit.AuditDeniedAsync(AuditAction.RevokeUserAccess, AuditReasonCode.NotFound, userId, userId,
             "User not found.", cancellationToken);
         return UserAccessRevokeResult.Failed("User not found.");
     }
@@ -126,7 +126,7 @@ public partial class UserDetailsService
     {
         string message =
             "You cannot revoke your own access from this page. Ask another administrator to do this if needed.";
-        await AuditDeniedAsync(AuditAction.RevokeUserAccess, AuditReasonCode.SelfAction, userId, targetName,
+        await _audit.AuditDeniedAsync(AuditAction.RevokeUserAccess, AuditReasonCode.SelfAction, userId, targetName,
             message, cancellationToken);
         return UserAccessRevokeResult.Failed(message);
     }

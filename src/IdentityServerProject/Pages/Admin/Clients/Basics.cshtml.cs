@@ -67,18 +67,11 @@ public class BasicsModel(IClientOverviewService clientOverviewService) : PageMod
 
         if (!result.Succeeded)
         {
-            MapErrors(result);
+            ModelState.AddErrors(result.Errors);
             ClientIdDisplay = Id;
             return Page();
         }
 
         return RedirectToPage("./Details", new { id = Id });
-    }
-
-    private void MapErrors(AdminMutationResult result)
-    {
-        foreach ((string key, string[] messages) in result.Errors)
-            foreach (string message in messages)
-                ModelState.AddModelError(key, message);
     }
 }

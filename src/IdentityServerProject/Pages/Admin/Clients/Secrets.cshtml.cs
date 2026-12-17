@@ -74,9 +74,7 @@ public class SecretsModel(
             if (result.Status == AdminMutationStatus.NotFound)
                 return NotFound();
 
-            foreach ((string field, string[] messages) in result.Errors)
-                foreach (string message in messages)
-                    ModelState.AddModelError(field, message);
+            ModelState.AddErrors(result.Errors);
 
             return await LoadPageAsync(cancellationToken);
         }

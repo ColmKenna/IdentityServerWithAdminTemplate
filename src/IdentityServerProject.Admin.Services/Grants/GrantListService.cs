@@ -10,11 +10,14 @@ namespace IdentityServerProject.Services.Grants;
 public class GrantListService(
     PersistedGrantDbContext persistedGrantDbContext,
     ConfigurationDbContext configurationDbContext,
-    IAuditWriter auditWriter) : IGrantListService
+    IAuditWriter auditWriter,
+    TimeProvider timeProvider) : IGrantListService
 {
+    private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.Grant);
     private readonly IAuditWriter _auditWriter = auditWriter;
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
     private readonly PersistedGrantDbContext _persistedGrantDbContext = persistedGrantDbContext;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     public async Task<ListResult<GrantListItem>> GetGrantsAsync(
         GrantFilter? filter = null,
@@ -76,7 +79,7 @@ public class GrantListService(
                 .Where(c => clientIdsOnPage.Contains(c.ClientId))
                 .ToDictionaryAsync(c => c.ClientId, c => (string?)c.ClientName, cancellationToken);
 
-        DateTime currentUtc = DateTime.UtcNow;
+        DateTime currentUtc = _timeProvider.GetUtcNow().UtcDateTime;
 
         var items = grantsOnPage.Select(g => new GrantListItem
         {
@@ -131,7 +134,7 @@ public class GrantListService(
     }
 
     public Task<RevokeGrantResult> RevokeGrantAsync(GrantKey key, CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.Revoke,
             key.Value ?? string.Empty,
             key.Value ?? string.Empty,
@@ -147,9 +150,8 @@ public class GrantListService(
 
         if (grant is null)
         {
-            await _auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.Grant, AuditAction.Revoke, AuditOutcome.Denied, AuditReasonCode.NotFound,
-                keyStr, keyStr, Details: "Grant not found."), cancellationToken);
+            await _audit.AuditDeniedAsync(AuditAction.Revoke, AuditReasonCode.NotFound,
+                keyStr, keyStr, "Grant not found.", cancellationToken);
             return RevokeGrantResult.NotFound;
         }
 
@@ -167,13 +169,13 @@ public class GrantListService(
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(AuditAction.Revoke, keyStr, keyStr, ex, cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.Revoke, keyStr, keyStr, ex, cancellationToken);
             throw;
         }
     }
 
     public Task<int> RevokeGrantsBySubjectAsync(UserId subjectId, CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.BulkRevoke,
             subjectId.Value ?? string.Empty,
             subjectId.Value ?? string.Empty,
@@ -203,44 +205,9 @@ public class GrantListService(
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(AuditAction.BulkRevoke, subjectIdStr, subjectIdStr, ex, cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.BulkRevoke, subjectIdStr, subjectIdStr, ex, cancellationToken);
             throw;
         }
-    }
-
-    private async Task<T> ExecuteAuditedAsync<T>(
-        AuditAction action,
-        string targetId,
-        string targetName,
-        Func<Task<T>> operation,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await operation();
-        }
-        catch (Exception ex)
-        {
-            await AuditFailedAsync(action, targetId, targetName, ex, cancellationToken);
-            throw;
-        }
-    }
-
-    private async Task AuditFailedAsync(
-        AuditAction action,
-        string targetId,
-        string targetName,
-        Exception ex,
-        CancellationToken cancellationToken)
-    {
-        const string marker = "IdentityServerProject.Audit.Grant.Failed";
-        if (ex.Data.Contains(marker))
-            return;
-
-        ex.Data[marker] = true;
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.Grant, action, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-            targetId, targetName, Details: $"Unexpected error ({ex.GetType().Name})"), cancellationToken);
     }
 
     private sealed record GrantListRow(

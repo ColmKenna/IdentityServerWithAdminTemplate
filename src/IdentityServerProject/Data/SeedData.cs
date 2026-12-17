@@ -17,9 +17,7 @@ namespace IdentityServerProject.Data;
 public static class SeedData
 {
     public static async Task SeedAsync(
-        ApplicationDbContext identityDb,
         ConfigurationDbContext configDb,
-        PersistedGrantDbContext operationalDb,
         UserManager<ApplicationUser> userManager,
         RoleManager<IdentityRole> roleManager,
         IReadOnlyList<SeedClientSpec> clients,
@@ -28,14 +26,13 @@ public static class SeedData
         string testUserPassword,
         TokenLifetimes tokenLifetimes)
     {
-        await SeedRolesAndUsersAsync(identityDb, userManager, roleManager, sysAdminEmail, sysAdminPassword,
+        await SeedRolesAndUsersAsync(userManager, roleManager, sysAdminEmail, sysAdminPassword,
             testUserPassword);
         await SeedClientsAsync(configDb, clients, tokenLifetimes);
         await SeedResourcesAsync(configDb);
     }
 
     public static async Task SeedSysAdminAsync(
-        ApplicationDbContext identityDb,
         UserManager<ApplicationUser> userManager,
         RoleManager<IdentityRole> roleManager,
         string sysAdminEmail,
@@ -54,7 +51,6 @@ public static class SeedData
     }
 
     private static async Task SeedRolesAndUsersAsync(
-        ApplicationDbContext identityDb,
         UserManager<ApplicationUser> userManager,
         RoleManager<IdentityRole> roleManager,
         string sysAdminEmail,
@@ -62,7 +58,6 @@ public static class SeedData
         string testUserPassword)
     {
         await SeedSysAdminAsync(
-            identityDb,
             userManager,
             roleManager,
             sysAdminEmail,

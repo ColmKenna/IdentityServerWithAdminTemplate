@@ -429,6 +429,7 @@ Key configuration sections in `IdentityServerProject`:
 
 ```json
 {
+  "AllowedHosts": "auth.example.com",
   "AdminConsole": {
     "DefaultPageSize": 10
   },
@@ -452,6 +453,7 @@ Key configuration sections in `IdentityServerProject`:
     "CertificatePassword": "<cert-password>"
   },
   "IdentityServer": {
+    "IssuerUri": "https://auth.example.com",
     "SigningCertificatePath": "path/to/signing-cert.pfx",
     "SigningCertificatePassword": "<cert-password>",
     "Caching": {
@@ -464,13 +466,16 @@ Key configuration sections in `IdentityServerProject`:
 ```
 
 The `Clients` and `Seed` sections are consumed only by the Development seeder. `AdminBootstrap`
-is read only by `--bootstrap-admin`. The two certificate sections are required in every
-environment except Development and Testing.
+is read only by `--bootstrap-admin`. `AllowedHosts` (one or more explicit hostnames, without `*`),
+`IdentityServer:IssuerUri` (an absolute `https://` URI), and the two certificate sections are
+required in every environment except Development and Testing.
 
 ---
 
 ## Production Checklist
 
+- [ ] `AllowedHosts` set to your explicit public hostname(s) (no `*` wildcard) — the host will not start without it outside Development and Testing.
+- [ ] `IdentityServer:IssuerUri` set to your canonical `https://` issuer URL — the host will not start without it outside Development and Testing.
 - [ ] `IdentityServer:SigningCertificatePath` and password configured — the host will not start without them.
 - [ ] `DataProtection:CertificatePath` and password configured, so the key ring is encrypted at rest.
 - [ ] All three migration bundles applied to their databases.

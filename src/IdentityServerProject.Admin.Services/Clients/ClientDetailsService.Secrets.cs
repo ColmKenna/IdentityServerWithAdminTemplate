@@ -47,7 +47,7 @@ public partial class ClientDetailsService
 
     public Task<ClientSecretGenerateResult> GenerateClientSecretAsync(ClientId clientId, string? description,
         DateTime? expiration = null, CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.GenerateSecret,
             clientId.Value,
             clientId.Value,
@@ -65,7 +65,7 @@ public partial class ClientDetailsService
             trimmedDescription.Length > ValidationConstants.MaxClientSecretDescriptionLength)
             return await DenySecretDescriptionTooLongAsync(clientId, cancellationToken);
 
-        if (expiration.HasValue && expiration.Value.ToUniversalTime() <= DateTime.UtcNow)
+        if (expiration.HasValue && expiration.Value.ToUniversalTime() <= _timeProvider.GetUtcNow().UtcDateTime)
             return await DenySecretExpirationInPastAsync(clientId, cancellationToken);
 
         string targetName = clientId;
@@ -99,7 +99,7 @@ public partial class ClientDetailsService
                     Value = plaintextSecret.Sha256(),
                     Type = SecretType.SharedSecret.ToSecretTypeValue(),
                     Expiration = expiration?.ToUniversalTime(),
-                    Created = DateTime.UtcNow
+                    Created = _timeProvider.GetUtcNow().UtcDateTime
                 });
 
                 await _configurationDbContext.SaveChangesAsync(cancellationToken);
@@ -121,14 +121,14 @@ public partial class ClientDetailsService
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(AuditAction.GenerateSecret, clientId, targetName, ex, cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.GenerateSecret, clientId, targetName, ex, cancellationToken);
             throw;
         }
     }
 
     private async Task<ClientSecretGenerateResult> DenySecretClientNotFoundAsync(string clientId, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.NotFound, clientId, clientId,
+        await _audit.AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.NotFound, clientId, clientId,
             "Client not found.", cancellationToken);
         return ClientSecretGenerateResult.Failed("Client not found.");
     }
@@ -137,7 +137,7 @@ public partial class ClientDetailsService
     {
         string message =
             $"Secret description cannot exceed {ValidationConstants.MaxClientSecretDescriptionLength} characters.";
-        await AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.ValidationFailed, clientId, clientId,
+        await _audit.AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.ValidationFailed, clientId, clientId,
             message, cancellationToken);
         return ClientSecretGenerateResult.ValidationFailure("Description", message);
     }
@@ -145,7 +145,7 @@ public partial class ClientDetailsService
     private async Task<ClientSecretGenerateResult> DenySecretExpirationInPastAsync(string clientId, CancellationToken cancellationToken)
     {
         const string message = "Expiration date must be in the future.";
-        await AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.ValidationFailed, clientId, clientId,
+        await _audit.AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.ValidationFailed, clientId, clientId,
             message, cancellationToken);
         return ClientSecretGenerateResult.ValidationFailure("Expiration", message);
     }
@@ -153,14 +153,14 @@ public partial class ClientDetailsService
     private async Task<ClientSecretGenerateResult> DenySecretGenerationClientNotFoundAsync(
         string clientId, string targetName, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.NotFound, clientId, targetName,
+        await _audit.AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.NotFound, clientId, targetName,
             "Client not found.", cancellationToken);
         return ClientSecretGenerateResult.Failed("Client not found.");
     }
 
     public Task<ClientSecretRevokeResult> RevokeClientSecretAsync(ClientId clientId, int secretId,
         CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.RevokeSecret,
             clientId.Value,
             clientId.Value,
@@ -240,14 +240,14 @@ public partial class ClientDetailsService
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(AuditAction.RevokeSecret, clientId, targetName, ex, cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.RevokeSecret, clientId, targetName, ex, cancellationToken);
             throw;
         }
     }
 
     private async Task<ClientSecretRevokeResult> DenyRevokeSecretClientNotFoundAsync(string clientId, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditAction.RevokeSecret, AuditReasonCode.NotFound, clientId, clientId,
+        await _audit.AuditDeniedAsync(AuditAction.RevokeSecret, AuditReasonCode.NotFound, clientId, clientId,
             "Client not found.", cancellationToken);
         return ClientSecretRevokeResult.Failed(
             "Client not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
@@ -256,7 +256,7 @@ public partial class ClientDetailsService
     private async Task<ClientSecretRevokeResult> DenyRevokeSecretFailedAsync(
         string clientId, string targetName, ClientSecretRevokeResult outcome, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditAction.RevokeSecret, AuditReasonCode.From(outcome.ReasonCode), clientId, targetName,
+        await _audit.AuditDeniedAsync(AuditAction.RevokeSecret, AuditReasonCode.From(outcome.ReasonCode), clientId, targetName,
             outcome.ErrorMessage!, cancellationToken);
         return outcome;
     }

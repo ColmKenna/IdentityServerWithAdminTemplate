@@ -17,14 +17,17 @@ public partial class ClientCreateService(
     ConfigurationDbContext configurationDbContext,
     IAuditWriter auditWriter,
     IClientConfigurationValidator clientConfigurationValidator,
-    IConfigurationStoreCacheInvalidator cacheInvalidator) : IClientCreateService
+    IConfigurationStoreCacheInvalidator cacheInvalidator,
+    TimeProvider timeProvider) : IClientCreateService
 {
     public const string PresetPropertyKey = "admin:preset";
+    private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.Client);
     private readonly IAuditWriter _auditWriter = auditWriter;
     private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly IClientConfigurationValidator _clientConfigurationValidator = clientConfigurationValidator;
 
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     public async Task<List<string>> GetAvailableScopesAsync(CancellationToken cancellationToken = default)
     {
@@ -52,7 +55,8 @@ public partial class ClientCreateService(
     {
         string targetId = input?.ClientId?.Trim() ?? string.Empty;
         string targetName = input?.ClientName?.Trim() ?? targetId;
-        return ExecuteAuditedAsync(
+        return _audit.ExecuteAuditedAsync(
+            AuditAction.Create,
             targetId,
             targetName,
             () => CreateClientCoreAsync(input!, cancellationToken),
@@ -64,7 +68,8 @@ public partial class ClientCreateService(
     {
         string targetId = input?.ClientId?.Trim() ?? string.Empty;
         string targetName = input?.ClientName?.Trim() ?? targetId;
-        return ExecuteAuditedAsync(
+        return _audit.ExecuteAuditedAsync(
+            AuditAction.Create,
             targetId,
             targetName,
             () => CloneClientCoreAsync(sourceClientId, input!, cancellationToken),
@@ -168,7 +173,7 @@ public partial class ClientCreateService(
                 Description = "Initial client secret (cloned)",
                 Value = plaintextSecret.Sha256(),
                 Type = SecretType.SharedSecret.ToSecretTypeValue(),
-                Created = DateTime.UtcNow
+                Created = _timeProvider.GetUtcNow().UtcDateTime
             });
         }
 
@@ -198,14 +203,14 @@ public partial class ClientCreateService(
         }
         catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
         {
-            await AuditDeniedAsync(AuditReasonCode.NameCollision, clientId!, clientName!,
+            await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.NameCollision, clientId!, clientName!,
                 $"A client with ID '{clientId}' already exists.", cancellationToken);
             return ClientCreateResult.Failed("ClientId", $"A client with ID '{clientId}' already exists.",
                 AdminMutationStatus.Conflict);
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(clientId!, clientName!, ex, cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.Create, clientId!, clientName!, ex, cancellationToken);
             throw;
         }
     }
@@ -235,61 +240,20 @@ public partial class ClientCreateService(
             errors.AddError("Description",
                 $"Description cannot exceed {ValidationConstants.MaxDescriptionLength} characters.");
 
-        List<string> redirectUris = input.RedirectUris?
-            .Where(u => !string.IsNullOrWhiteSpace(u))
-            .Select(u => u.Trim())
-            .Distinct()
-            .ToList() ?? [];
+        NormalizedClientAuthentication normalizedAuth = ClientAuthenticationValidator.ValidateAndNormalize(
+            input.GrantTypes,
+            input.RedirectUris,
+            input.PostLogoutRedirectUris,
+            input.CorsOrigins,
+            errors,
+            fieldPrefix: string.Empty,
+            requireGrantType: false,
+            validateLogoutUris: false);
 
-        foreach (string uri in redirectUris)
-            if (!UriValidationHelper.IsValidHttpOrHttpsUri(uri, ValidationConstants.MaxClientRedirectUriLength))
-            {
-                errors.AddError("RedirectUris", $"Redirect URI '{uri}' must be an absolute HTTP or HTTPS URL.");
-                break;
-            }
-
-        List<string> postLogoutUris = input.PostLogoutRedirectUris?
-            .Where(u => !string.IsNullOrWhiteSpace(u))
-            .Select(u => u.Trim())
-            .Distinct()
-            .ToList() ?? [];
-
-        foreach (string uri in postLogoutUris)
-            if (!UriValidationHelper.IsValidHttpOrHttpsUri(uri,
-                    ValidationConstants.MaxClientPostLogoutRedirectUriLength))
-            {
-                errors.AddError("PostLogoutRedirectUris",
-                    $"Post-logout redirect URI '{uri}' must be an absolute HTTP or HTTPS URL.");
-                break;
-            }
-
-        List<string> rawCorsOrigins = input.CorsOrigins?
-            .Where(o => !string.IsNullOrWhiteSpace(o))
-            .Select(o => o.Trim())
-            .ToList() ?? [];
-        var corsOrigins = new List<string>();
-        foreach (string origin in rawCorsOrigins)
-        {
-            if (!UriValidationHelper.TryNormalizeCorsOrigin(origin, ValidationConstants.MaxClientCorsOriginLength,
-                    out string normalizedOrigin))
-            {
-                errors.AddError("CorsOrigins",
-                    $"CORS origin '{origin}' must contain only an HTTP or HTTPS scheme, host, and optional port.");
-                break;
-            }
-
-            if (!corsOrigins.Contains(normalizedOrigin, StringComparer.OrdinalIgnoreCase))
-                corsOrigins.Add(normalizedOrigin);
-        }
-
-        List<string> grantTypes = input.GrantTypes?
-            .Where(grantType => !string.IsNullOrWhiteSpace(grantType))
-            .Select(grantType => grantType.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToList() ?? [];
-        if (grantTypes.Any(grantType => grantType.Length > ValidationConstants.MaxGrantTypeLength))
-            errors.AddError("GrantTypes",
-                $"Grant types cannot exceed {ValidationConstants.MaxGrantTypeLength} characters.");
+        List<string> redirectUris = normalizedAuth.RedirectUris;
+        List<string> postLogoutUris = normalizedAuth.PostLogoutRedirectUris;
+        List<string> corsOrigins = normalizedAuth.CorsOrigins;
+        List<string> grantTypes = normalizedAuth.GrantTypes;
 
         // Validate scopes against the durable resource sets. Never invent fallback scopes:
         // a name absent from both stores must be rejected rather than becoming active later.
@@ -383,7 +347,7 @@ public partial class ClientCreateService(
                 Description = "Initial client secret",
                 Value = plaintextSecret.Sha256(),
                 Type = SecretType.SharedSecret.ToSecretTypeValue(),
-                Created = DateTime.UtcNow
+                Created = _timeProvider.GetUtcNow().UtcDateTime
             });
         }
 
@@ -412,14 +376,14 @@ public partial class ClientCreateService(
         }
         catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
         {
-            await AuditDeniedAsync(AuditReasonCode.NameCollision, clientId!, clientName!,
+            await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.NameCollision, clientId!, clientName!,
                 $"A client with ID '{clientId}' already exists.", cancellationToken);
             return ClientCreateResult.Failed("ClientId", $"A client with ID '{clientId}' already exists.",
                 AdminMutationStatus.Conflict);
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(clientId!, clientName!, ex, cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.Create, clientId!, clientName!, ex, cancellationToken);
             throw;
         }
     }
@@ -457,57 +421,17 @@ public partial class ClientCreateService(
         return existingScopes;
     }
 
-    private async Task<ClientCreateResult> ExecuteAuditedAsync(
-        string targetId,
-        string targetName,
-        Func<Task<ClientCreateResult>> operation,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await operation();
-        }
-        catch (Exception ex)
-        {
-            await AuditFailedAsync(targetId, targetName, ex, cancellationToken);
-            throw;
-        }
-    }
-
-    private async Task AuditFailedAsync(
-        string targetId,
-        string targetName,
-        Exception ex,
-        CancellationToken cancellationToken)
-    {
-        const string marker = "IdentityServerProject.Audit.ClientCreate.Failed";
-        if (ex.Data.Contains(marker))
-            return;
-
-        ex.Data[marker] = true;
-        await _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.Client, AuditAction.Create, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-            targetId, targetName,
-            Details: $"Unexpected error ({ex.GetType().Name})"), cancellationToken);
-    }
-
-    private Task AuditDeniedAsync(AuditReasonCode reasonCode, string targetId, string targetName, string details,
-        CancellationToken cancellationToken)
-        => _auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.Client, AuditAction.Create, AuditOutcome.Denied, reasonCode,
-            targetId, targetName, Details: details), cancellationToken);
-
     private async Task<ClientCreateResult> DenySourceClientNotFoundAsync(
         string sourceClientId, string? clientId, string? clientName, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditReasonCode.NotFound, clientId ?? string.Empty, clientName ?? string.Empty,
+        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.NotFound, clientId ?? string.Empty, clientName ?? string.Empty,
             $"Source client '{sourceClientId}' was not found.", cancellationToken);
         return ClientCreateResult.Failed("Source client not found.", AdminMutationStatus.NotFound);
     }
 
     private async Task<ClientCreateResult> DenyClientIdInUseAsync(string clientId, string clientName, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditReasonCode.NameCollision, clientId, clientName,
+        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.NameCollision, clientId, clientName,
             $"A client with ID '{clientId}' already exists.", cancellationToken);
         return ClientCreateResult.Failed("ClientId", $"A client with ID '{clientId}' already exists.",
             AdminMutationStatus.Conflict);
@@ -516,7 +440,7 @@ public partial class ClientCreateService(
     private async Task<ClientCreateResult> DenyInvalidClientConfigurationAsync(
         string clientId, string clientName, string? errorMessage, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditReasonCode.ValidationFailed, clientId, clientName,
+        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, clientId, clientName,
             errorMessage ?? "Invalid client configuration.", cancellationToken);
         return ClientCreateResult.Failed(errorMessage ?? "Invalid client configuration.");
     }
@@ -524,14 +448,14 @@ public partial class ClientCreateService(
     private async Task<ClientCreateResult> DenyClientCreationValidationFailureAsync(
         string? clientId, string? clientName, ValidationErrorDictionary errors, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditReasonCode.ValidationFailed, clientId ?? string.Empty, clientName ?? string.Empty,
+        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, clientId ?? string.Empty, clientName ?? string.Empty,
             "Client creation validation failed.", cancellationToken);
         return ClientCreateResult.Failed(errors);
     }
 
     private async Task<ClientCreateResult> DenyMissingOpenIdAsync(string clientId, string clientName, CancellationToken cancellationToken)
     {
-        await AuditDeniedAsync(AuditReasonCode.ValidationFailed, clientId, clientName,
+        await _audit.AuditDeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, clientId, clientName,
             "Client creation requires the 'openid' identity resource.", cancellationToken);
         return ClientCreateResult.Failed(
             "AllowedScopes",

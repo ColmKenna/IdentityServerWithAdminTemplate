@@ -127,9 +127,15 @@ var razorClientUri = AbsoluteHttpUri.Create(builder.Configuration["Clients:Razor
 var blazorClientUri = AbsoluteHttpUri.Create(builder.Configuration["Clients:BlazorClientUri"]
                                              ?? "https://localhost"); // Fallback for design-time tools
 
+string? configuredIssuerUri = builder.Configuration[HostSecurityConfiguration.IssuerUriKey];
+string? issuerUri = HostSecurityConfiguration.ValidateIssuerUri(configuredIssuerUri, requireHttps: false);
+
 IIdentityServerBuilder isBuilder = builder.Services
     .AddIdentityServer(options =>
     {
+        if (issuerUri is not null)
+            options.IssuerUri = issuerUri;
+
         options.EmitStaticAudienceClaim = true;
         options.Events.RaiseSuccessEvents = true;
         options.Events.RaiseFailureEvents = true;
@@ -188,6 +194,9 @@ else
         : Path.Combine(builder.Environment.ContentRootPath, certPath);
     X509Certificate2 cert = Pkcs12CertificateLoader.LoadFromFile(resolvedCertPath, certPassword);
     isBuilder.AddSigningCredential(cert);
+
+    HostSecurityConfiguration.ValidateAllowedHosts(builder.Configuration[HostSecurityConfiguration.AllowedHostsKey]);
+    HostSecurityConfiguration.ValidateIssuerUri(configuredIssuerUri, requireHttps: true);
 }
 
 builder.Services.AddHealthChecks()
@@ -261,9 +270,7 @@ await DevelopmentSeeder.SeedIfDevelopmentAsync(app.Environment, async () =>
     using IServiceScope scope = app.Services.CreateScope();
     IServiceProvider services = scope.ServiceProvider;
 
-    ApplicationDbContext identityDb = services.GetRequiredService<ApplicationDbContext>();
     ConfigurationDbContext configDb = scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>();
-    PersistedGrantDbContext operationalDb = scope.ServiceProvider.GetRequiredService<PersistedGrantDbContext>();
 
     UserManager<ApplicationUser> userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
     RoleManager<IdentityRole> roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
@@ -297,9 +304,7 @@ await DevelopmentSeeder.SeedIfDevelopmentAsync(app.Environment, async () =>
             TokenLifetimes.Default.AuthorizationCodeLifetimeSeconds));
 
     await SeedData.SeedAsync(
-        identityDb,
         configDb,
-        operationalDb,
         userManager,
         roleManager,
         seedClients,

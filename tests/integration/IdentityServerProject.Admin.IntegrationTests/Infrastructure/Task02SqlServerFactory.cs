@@ -75,6 +75,7 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        builder.UseSetting("AllowedHosts", "localhost");
         builder.UseSetting("ConnectionStrings:IdentityDb", IdentityConnectionString);
         builder.UseSetting("ConnectionStrings:IdentityConfigDb", ConfigurationConnectionString);
         builder.UseSetting("ConnectionStrings:IdentityOperationalDb", OperationalConnectionString);
@@ -101,8 +102,7 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
         using IServiceScope scope = host.Services.CreateScope();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-        var identityDb = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        SeedData.SeedSysAdminAsync(identityDb, userManager, roleManager, "admin@sales.local", "Password123!").GetAwaiter().GetResult();
+        SeedData.SeedSysAdminAsync(userManager, roleManager, "admin@sales.local", "Password123!").GetAwaiter().GetResult();
         return host;
     }
 

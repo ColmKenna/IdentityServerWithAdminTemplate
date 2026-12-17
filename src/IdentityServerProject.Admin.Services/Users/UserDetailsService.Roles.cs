@@ -7,8 +7,9 @@ public partial class UserDetailsService
 {
     public Task<RoleChangeResult> AddRoleAsync(UserId userId, string role,
         CancellationToken cancellationToken = default) =>
-        ExecuteAuditedAsync(
+        _audit.ExecuteAuditedAsync(
             AuditAction.AddRole,
+            userId.Value,
             userId.Value,
             () => AddRoleCoreAsync(userId, role ?? string.Empty, cancellationToken),
             cancellationToken);
@@ -21,12 +22,12 @@ public partial class UserDetailsService
         switch (outcome.Status)
         {
             case RoleAdditionStatus.UserNotFound:
-                await AuditDeniedAsync(AuditAction.AddRole, AuditReasonCode.NotFound, userId, outcome.TargetName,
+                await _audit.AuditDeniedAsync(AuditAction.AddRole, AuditReasonCode.NotFound, userId, outcome.TargetName,
                     "User not found.", cancellationToken);
                 return RoleChangeResult.Failed("User not found.");
 
             case RoleAdditionStatus.RoleNotFound:
-                await AuditDeniedAsync(AuditAction.AddRole, AuditReasonCode.NotFound, userId, outcome.TargetName,
+                await _audit.AuditDeniedAsync(AuditAction.AddRole, AuditReasonCode.NotFound, userId, outcome.TargetName,
                     "Role not found.", cancellationToken);
                 return RoleChangeResult.Failed("Role not found.");
 
@@ -34,7 +35,7 @@ public partial class UserDetailsService
                 return RoleChangeResult.Succeeded();
 
             case RoleAdditionStatus.ValidationFailed:
-                await AuditDeniedAsync(AuditAction.AddRole, AuditReasonCode.ValidationFailed, userId,
+                await _audit.AuditDeniedAsync(AuditAction.AddRole, AuditReasonCode.ValidationFailed, userId,
                     outcome.TargetName,
                     outcome.ErrorMessage!, cancellationToken);
                 return RoleChangeResult.Failed(outcome.ErrorMessage!);
@@ -62,7 +63,7 @@ public partial class UserDetailsService
         }
         catch (Exception ex)
         {
-            await AuditFailedAsync(AuditAction.RemoveRole, userId.Value, targetName, ex, cancellationToken);
+            await _audit.AuditFailedAsync(AuditAction.RemoveRole, userId.Value, targetName, ex, cancellationToken);
             throw;
         }
 
@@ -71,13 +72,13 @@ public partial class UserDetailsService
         switch (outcome.Status)
         {
             case RoleRemovalStatus.UserNotFound:
-                await AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.NotFound, userId.Value, targetName,
+                await _audit.AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.NotFound, userId.Value, targetName,
                     "User not found.", cancellationToken);
                 return RoleChangeResult.Failed("User not found.", AuditReasonCode.NotFound,
                     AdminMutationStatus.NotFound);
 
             case RoleRemovalStatus.RoleNotFound:
-                await AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.NotFound, userId.Value, targetName,
+                await _audit.AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.NotFound, userId.Value, targetName,
                     "Role not found.", cancellationToken);
                 return RoleChangeResult.Failed("Role not found.", AuditReasonCode.NotFound,
                     AdminMutationStatus.NotFound);
@@ -86,7 +87,7 @@ public partial class UserDetailsService
                 {
                     string message =
                         "You cannot remove your own SysAdmin role. Ask another administrator to do this if needed.";
-                    await AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.SelfDemotion, userId.Value, targetName,
+                    await _audit.AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.SelfDemotion, userId.Value, targetName,
                         message, cancellationToken);
                     return RoleChangeResult.Failed(message, AuditReasonCode.SelfDemotion);
                 }
@@ -95,14 +96,14 @@ public partial class UserDetailsService
                 {
                     string message =
                         $"'{targetName}' is the last SysAdmin. Assign the role to another user before removing it here.";
-                    await AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.LastAdministrator, userId.Value,
+                    await _audit.AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.LastAdministrator, userId.Value,
                         targetName,
                         message, cancellationToken);
                     return RoleChangeResult.Failed(message, AuditReasonCode.LastAdministrator);
                 }
 
             case RoleRemovalStatus.ValidationFailed:
-                await AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.ValidationFailed, userId.Value,
+                await _audit.AuditDeniedAsync(AuditAction.RemoveRole, AuditReasonCode.ValidationFailed, userId.Value,
                     targetName,
                     outcome.ErrorMessage!, cancellationToken);
                 return RoleChangeResult.Failed(outcome.ErrorMessage!, AuditReasonCode.ValidationFailed,
