@@ -43,6 +43,39 @@ public class ClientEditorPageModelCharacterisationTests
     }
 
     [Fact]
+    public async Task AuthenticationPost_MissingGrantTypes_BindsErrorToInputGrantTypesAndSkipsService()
+    {
+        var service = new Mock<IClientAuthenticationService>();
+        service.Setup(s => s.GetClientAuthenticationAsync(ClientId.Create("client-1"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClientAuthenticationModel
+            {
+                ClientId = ClientId.Create("client-1"),
+                ClientName = "Client One",
+                GrantTypes = new List<string> { "authorization_code" }
+            });
+        var model = new AuthenticationModel(service.Object)
+        {
+            Id = "client-1",
+            Input = new AuthenticationInputModel
+            {
+                GrantTypes = new List<string>()
+            }
+        };
+
+        IActionResult result = await model.OnPostAsync(CancellationToken.None);
+
+        Assert.IsType<PageResult>(result);
+        Assert.Equal(0, model.ActiveTabIndex);
+        Assert.True(model.ModelState.ContainsKey("Input.GrantTypes"));
+        Assert.Equal("At least one grant type must be selected.",
+            model.ModelState["Input.GrantTypes"]!.Errors.Single().ErrorMessage);
+        service.Verify(
+            s => s.UpdateClientAuthenticationAsync(
+                It.IsAny<ClientId>(), It.IsAny<ClientAuthenticationInputModel>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
     public async Task TokenSettingsPost_ServiceValidationFailure_ReloadsClientDisplayAndSelectsConsentTab()
     {
         var service = new Mock<IClientTokenSettingsService>();
