@@ -327,36 +327,70 @@ function initializeDialogFocusReturn() {
     });
 }
 
-function initializeCopyButtons() {
-    document.querySelectorAll('[data-copy-target]').forEach(button => {
-        button.addEventListener('click', () => {
-            const target = document.getElementById(button.dataset.copyTarget);
-            if (!target) return;
-            const textToCopy = target.value !== undefined ? target.value : (target.textContent || '');
-            navigator.clipboard.writeText(textToCopy).then(() => {
-                const origText = button.textContent;
-                button.textContent = 'Copied!';
-                setTimeout(() => {
-                    button.textContent = origText;
-                }, 2000);
-            });
-        });
+let liveStatusFrame = null;
+
+function announceStatus(message) {
+    const liveRegion = document.getElementById('admin-live-status');
+    if (!liveRegion) {
+        return;
+    }
+
+    if (liveStatusFrame !== null) {
+        window.cancelAnimationFrame(liveStatusFrame);
+        liveStatusFrame = null;
+    }
+
+    liveRegion.textContent = '';
+    if (!message) {
+        return;
+    }
+
+    liveStatusFrame = window.requestAnimationFrame(() => {
+        liveStatusFrame = null;
+        liveRegion.textContent = message;
     });
 }
 
-function copySecretToClipboard() {
-    const input = document.getElementById('generated-secret-input');
-    if (!input) return;
-
-    input.select();
-    navigator.clipboard.writeText(input.value).then(() => {
-        const btn = document.getElementById('copy-secret-btn');
-        if (btn) {
-            const origText = btn.textContent;
-            btn.textContent = '✓ Copied!';
-            setTimeout(() => {
-                btn.textContent = origText;
-            }, 2000);
+function initializeCopyButtons() {
+    document.querySelectorAll('[data-copy-target]').forEach(button => {
+        const originalLabel = (button.dataset.copyOriginalLabel || button.textContent || '').trim();
+        if (originalLabel) {
+            button.dataset.copyOriginalLabel = originalLabel;
+            if (!button.hasAttribute('aria-label')) {
+                button.setAttribute('aria-label', originalLabel);
+            }
         }
+
+        button.addEventListener('click', () => {
+            const target = document.getElementById(button.dataset.copyTarget);
+            if (!target) {
+                return;
+            }
+
+            const textToCopy = target.value !== undefined ? target.value : (target.textContent || '');
+            if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+                announceStatus('Unable to copy to clipboard');
+                return;
+            }
+
+            navigator.clipboard.writeText(textToCopy).then(() => {
+                const labelToRestore = button.dataset.copyOriginalLabel || originalLabel;
+                if (button._copyResetTimer) {
+                    window.clearTimeout(button._copyResetTimer);
+                }
+
+                button.textContent = 'Copied!';
+                announceStatus('Copied to clipboard');
+
+                button._copyResetTimer = window.setTimeout(() => {
+                    button._copyResetTimer = null;
+                    if (labelToRestore) {
+                        button.textContent = labelToRestore;
+                    }
+                }, 2000);
+            }).catch(() => {
+                announceStatus('Unable to copy to clipboard');
+            });
+        });
     });
 }

@@ -193,6 +193,8 @@
     @RenderBody()
 </main>
 
+<div id="admin-live-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+
 @if (components.HasFlag(AdminComponent.ResponsiveTable))
 {
     <script type="module" src="~/lib/ck-responsive-table-webcomponent/index.esm.js" asp-append-version="true"></script>

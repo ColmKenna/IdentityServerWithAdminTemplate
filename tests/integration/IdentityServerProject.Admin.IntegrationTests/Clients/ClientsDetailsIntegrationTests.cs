@@ -340,4 +340,32 @@ public class ClientsDetailsIntegrationTests : IDisposable
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
+
+    [Fact]
+    public async Task PostDelete_Blocked_RendersDeleteBlockedMessageWithRoleAlert()
+    {
+        string blockReason = "Client must be disabled before it can be deleted.";
+        HttpClient client = CreateClient(MockService(deleteResult: ClientDeleteResult.Failed(blockReason)), true);
+
+        (string token, string cookie) =
+            await ExtractAntiForgeryTokenAndCookieAsync(client, "/Admin/Clients/Details/coop.market.razor");
+
+        var request =
+            new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Details/coop.market.razor?handler=Delete");
+        request.Headers.Add("Cookie", cookie);
+        request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = token,
+            ["DeleteConfirmation"] = "DELETE"
+        });
+
+        HttpResponseMessage response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        IDocument document = await GetDocumentAsync(response);
+        IElement? blockedMessage = document.QuerySelector(".deactivate-blocked-message");
+        Assert.NotNull(blockedMessage);
+        Assert.Equal("alert", blockedMessage!.GetAttribute("role"));
+        Assert.Contains(blockReason, blockedMessage.TextContent);
+    }
 }

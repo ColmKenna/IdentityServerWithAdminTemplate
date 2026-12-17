@@ -145,8 +145,21 @@ public class ClientsCreateIntegrationTests : IDisposable
 
         IElement? secretBanner = doc.QuerySelector("#secret-reveal-banner");
         Assert.NotNull(secretBanner);
+        Assert.Equal("status", secretBanner.GetAttribute("role"));
         Assert.Contains("Client Secret Generated", secretBanner.TextContent);
         Assert.Contains(clientId, secretBanner.TextContent);
+
+        IElement? copyButton = doc.QuerySelector("#copy-secret-btn");
+        Assert.NotNull(copyButton);
+        Assert.Equal("generated-secret-input", copyButton.GetAttribute("data-copy-target"));
+        Assert.Null(copyButton.GetAttribute("onclick"));
+
+        IElement? liveStatus = doc.QuerySelector("#admin-live-status");
+        Assert.NotNull(liveStatus);
+        Assert.Contains("visually-hidden", liveStatus.ClassName ?? string.Empty);
+        Assert.Equal("status", liveStatus.GetAttribute("role"));
+        Assert.Equal("polite", liveStatus.GetAttribute("aria-live"));
+        Assert.Equal("true", liveStatus.GetAttribute("aria-atomic"));
 
         var secretInput = doc.QuerySelector("#generated-secret-input") as IHtmlInputElement;
         Assert.NotNull(secretInput);

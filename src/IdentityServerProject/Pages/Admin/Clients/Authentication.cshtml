@@ -18,7 +18,7 @@
 
 @if (Model.HasDrifted)
 {
-    <div class="panel alert-panel alert-warning alert-warning-drift">
+    <div class="panel alert-panel alert-warning alert-warning-drift" role="status">
         <span class="drift-badge">Drifted from preset</span>
         <span class="drift-details">@Model.DriftDetails</span>
     </div>

@@ -35,13 +35,15 @@ function applyTemplate(templateName) {
     document.getElementById('resource-display-name').value = template.displayName;
     document.getElementById('resource-description').value = template.description;
 
-    updateClaimsDisplay(template.claims);
+    updateClaimsDisplay(template.claims, template.displayName);
 }
 
-function updateClaimsDisplay(claims) {
+function updateClaimsDisplay(claims, templateDisplayName) {
     const claimsList = document.getElementById('claims-list');
     const noClaimsMessage = document.getElementById('no-claims-message');
     const form = document.getElementById('create-resource-form');
+
+    let statusMessage;
 
     if (claims && claims.length > 0) {
         claimsList.innerHTML = claims.map(claim =>
@@ -58,10 +60,20 @@ function updateClaimsDisplay(claims) {
             input.value = claim;
             form.appendChild(input);
         });
+
+        const claimLabel = claims.length === 1 ? 'claim' : 'claims';
+        statusMessage = templateDisplayName
+            ? `${templateDisplayName} template applied with ${claims.length} ${claimLabel}.`
+            : `${claims.length} ${claimLabel} selected.`;
     } else {
         claimsList.style.display = 'none';
         noClaimsMessage.style.display = 'block';
         form.querySelectorAll('input[name="Input.UserClaims"]').forEach(input => input.remove());
+        statusMessage = 'No claims selected.';
+    }
+
+    if (typeof announceStatus === 'function') {
+        announceStatus(statusMessage);
     }
 }
 
