@@ -439,13 +439,15 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
         await _factory.RunInScopeAsync(async sp =>
         {
             IClientPermissionsService service = sp.GetRequiredService<IClientPermissionsService>();
+            ScopeSet requestedScopes = ScopeSet.FromStrings(new[] { "OPENID", $"{tag}.READ" });
             AdminMutationResult result = await service.UpdateClientPermissionsAsync(
                 ClientId.Create(clientId),
-                ScopeSet.FromStrings(new[] { "OPENID", $"{tag}.READ" }));
+                requestedScopes);
 
             Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
             Assert.True(result.Errors.TryGetValue("Input.AllowedScopes", out string[]? messages));
-            Assert.Contains($"Unknown scope(s): OPENID, {tag}.READ.", messages!);
+            // ScopeSet orders its values, and the random tag can sort either side of OPENID.
+            Assert.Contains($"Unknown scope(s): {string.Join(", ", requestedScopes.ToValues())}.", messages!);
         });
     }
 
