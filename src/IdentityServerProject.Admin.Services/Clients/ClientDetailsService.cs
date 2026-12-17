@@ -1,6 +1,7 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.Validation;
 using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Caching;
 using Microsoft.EntityFrameworkCore;
 using Client = Duende.IdentityServer.EntityFramework.Entities.Client;
 
@@ -10,7 +11,8 @@ public partial class ClientDetailsService(
     ConfigurationDbContext configurationDbContext,
     IAuditWriter auditWriter,
     IClientConfigurationValidator clientConfigurationValidator,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IConfigurationStoreCacheInvalidator cacheInvalidator)
     : IClientOverviewService,
         IClientAuthenticationService,
         IClientPermissionsService,
@@ -26,6 +28,7 @@ public partial class ClientDetailsService(
     public const string DisabledAtPropertyKey = "admin:disabledAt";
     public const int MinimumDisabledDaysBeforeDelete = 90;
     private readonly IAuditWriter _auditWriter = auditWriter;
+    private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly IClientConfigurationValidator _clientConfigurationValidator = clientConfigurationValidator;
 
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;

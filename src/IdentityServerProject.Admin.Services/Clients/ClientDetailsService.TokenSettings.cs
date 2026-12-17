@@ -139,6 +139,8 @@ public partial class ClientDetailsService
 
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
+            await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
+
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.Client, AuditAction.UpdateTokenSettings, AuditOutcome.Succeeded,
                 AuditReasonCode.Succeeded,

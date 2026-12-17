@@ -1,6 +1,7 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Caching;
 using IdentityServerProject.Services.Scopes;
 using IdentityServerProject.Services.Validation;
 using Microsoft.EntityFrameworkCore;
@@ -9,10 +10,12 @@ namespace IdentityServerProject.Services.IdentityResources;
 
 public class IdentityResourceEditorService(
     ConfigurationDbContext configurationDbContext,
-    IAuditWriter auditWriter) : IIdentityResourceEditorService
+    IAuditWriter auditWriter,
+    IConfigurationStoreCacheInvalidator cacheInvalidator) : IIdentityResourceEditorService
 {
     private const string OpenIdClaimType = "openid";
     private readonly IAuditWriter _auditWriter = auditWriter;
+    private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
 
     public Task<AdminMutationResult> CreateAsync(CreateIdentityResourceCommand command,
@@ -103,6 +106,8 @@ public class IdentityResourceEditorService(
 
             _configurationDbContext.IdentityResources.Add(newResource);
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.IdentityResource, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
@@ -196,6 +201,8 @@ public class IdentityResourceEditorService(
 
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
 
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.IdentityResource, AuditAction.Update, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
                 name, displayName ?? name,
@@ -259,6 +266,8 @@ public class IdentityResourceEditorService(
             {
                 entity.UserClaims.Add(new IdentityResourceClaim { Type = claimType.Value });
                 await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+                await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
                 await _auditWriter.WriteAsync(new AdminAuditEvent(
                     AuditCategory.IdentityResource, AuditAction.AddClaim, AuditOutcome.Succeeded,
@@ -335,6 +344,8 @@ public class IdentityResourceEditorService(
         {
             entity.UserClaims.Remove(claim);
             await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
 
             await _auditWriter.WriteAsync(new AdminAuditEvent(
                 AuditCategory.IdentityResource, AuditAction.RemoveClaim, AuditOutcome.Succeeded,
