@@ -154,7 +154,7 @@ public class AuthenticationModel(IClientAuthenticationService clientAuthenticati
             backChannelLogoutUri: Input.BackChannelLogoutUri);
 
         if (errors.HasErrors)
-            AddErrorsToModelState(errors);
+            ModelState.AddErrors(errors);
     }
 
     private async Task<IActionResult> ReloadPageAsync(CancellationToken cancellationToken)
