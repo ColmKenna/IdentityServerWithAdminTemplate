@@ -1,6 +1,7 @@
 @page "/notes/new"
 @page "/notes/{Id:guid}"
 @attribute [Authorize]
+@implements IDisposable
 @inject INoteService NoteService
 @inject NavigationManager Navigation
 @inject TimeProvider Time
@@ -13,23 +14,42 @@
     <h1>@(IsNew ? "New note" : model?.Title)</h1>
 </section>
 
-@if (model is null)
+@if (model is null || editContext is null)
 {
     <p class="muted" role="status">@(missing ? "This note no longer exists." : "Loading…")</p>
 }
 else
 {
-    <EditForm Model="model" OnValidSubmit="SaveAsync" class="form">
+    var titleInvalid = editContext.GetValidationMessages(new FieldIdentifier(model, nameof(Note.Title))).Any();
+    var bodyInvalid = editContext.GetValidationMessages(new FieldIdentifier(model, nameof(Note.Body))).Any();
+
+    <EditForm EditContext="editContext" OnValidSubmit="SaveAsync" class="form">
         <DataAnnotationsValidator/>
 
-        <label>Title
-            <InputText @bind-Value="model.Title" autocomplete="off"/>
-            <ValidationMessage For="() => model.Title"/>
-        </label>
-        <label>Note
-            <InputTextArea @bind-Value="model.Body" rows="8"/>
-            <ValidationMessage For="() => model.Body"/>
-        </label>
+        <div class="form-field">
+            <label for="note-title">Title</label>
+            <InputText id="note-title"
+                       @bind-Value="model.Title"
+                       autocomplete="off"
+                       aria-required="true"
+                       aria-invalid="@(titleInvalid ? "true" : null)"
+                       aria-describedby="@(titleInvalid ? "note-title-error" : null)"/>
+            <div id="note-title-error">
+                <ValidationMessage For="() => model.Title"/>
+            </div>
+        </div>
+
+        <div class="form-field">
+            <label for="note-body">Note</label>
+            <InputTextArea id="note-body"
+                           @bind-Value="model.Body"
+                           rows="8"
+                           aria-invalid="@(bodyInvalid ? "true" : null)"
+                           aria-describedby="@(bodyInvalid ? "note-body-error" : null)"/>
+            <div id="note-body-error">
+                <ValidationMessage For="() => model.Body"/>
+            </div>
+        </div>
 
         @if (error is not null)
         {
@@ -51,6 +71,7 @@ else
 
 @code {
     private Note? model;
+    private EditContext? editContext;
     private string? error;
     private bool saving;
     private bool missing;
@@ -61,15 +82,40 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        DetachEditContext();
+
         if (IsNew)
         {
             model = new Note();
+            AttachEditContext(model);
             return;
         }
 
         model = await NoteService.GetAsync(Id!.Value);
         missing = model is null;
+        if (model is not null)
+        {
+            AttachEditContext(model);
+        }
     }
+
+    private void AttachEditContext(Note target)
+    {
+        editContext = new EditContext(target);
+        editContext.OnValidationStateChanged += HandleValidationStateChanged;
+    }
+
+    private void DetachEditContext()
+    {
+        if (editContext is not null)
+        {
+            editContext.OnValidationStateChanged -= HandleValidationStateChanged;
+            editContext = null;
+        }
+    }
+
+    private void HandleValidationStateChanged(object? sender, ValidationStateChangedEventArgs e)
+        => StateHasChanged();
 
     private async Task SaveAsync()
     {
@@ -96,4 +142,6 @@ else
         await NoteService.DeleteAsync(Id!.Value);
         Navigation.NavigateTo("notes");
     }
+
+    public void Dispose() => DetachEditContext();
 }

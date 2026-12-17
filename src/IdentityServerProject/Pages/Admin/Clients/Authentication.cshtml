@@ -29,17 +29,20 @@
 
     <ck-tabs id="client-authentication-tabs" class="client-editor-tabs" aria-label="Client authentication tabs">
         <ck-tab label="Authentication &amp; Grant Types" active="@(Model.ActiveTabIndex == 0 ? "active" : null)">
-            <div class="form-option-row form-option-row-spaced">
-                <label class="checkbox-label">
-                    <input type="checkbox" asp-for="Input.RequirePkce"/>
-                    <span>Require PKCE (Proof Key for Code Exchange)</span>
-                </label>
+            <fieldset class="fieldset-plain fieldset-spaced">
+                <legend class="form-label">Authentication Options</legend>
+                <div class="form-option-row">
+                    <label class="checkbox-label">
+                        <input type="checkbox" asp-for="Input.RequirePkce"/>
+                        <span>Require PKCE (Proof Key for Code Exchange)</span>
+                    </label>
 
-                <label class="checkbox-label">
-                    <input type="checkbox" asp-for="Input.RequireClientSecret"/>
-                    <span>Require Client Secret</span>
-                </label>
-            </div>
+                    <label class="checkbox-label">
+                        <input type="checkbox" asp-for="Input.RequireClientSecret"/>
+                        <span>Require Client Secret</span>
+                    </label>
+                </div>
+            </fieldset>
 
             <fieldset class="fieldset-plain" aria-describedby="grant-types-requirement">
                 <legend class="form-label">Allowed Grant Types <span class="required">*</span></legend>

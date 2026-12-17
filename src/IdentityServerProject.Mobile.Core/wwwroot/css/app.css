@@ -121,6 +121,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 
 /* ---- Forms ---- */
 .form { display: grid; gap: 14px; }
+.form-field { display: grid; gap: 6px; }
 .form label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: #42536a; }
 .form input, .form select, .form textarea {
     width: 100%; min-height: 46px; padding: 10px 12px;
@@ -129,7 +130,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 }
 .form textarea { min-height: 96px; resize: vertical; }
 .form input:focus, .form select:focus, .form textarea:focus, .search:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-.form input.invalid, .form select.invalid { border-color: var(--red); }
+.form input.invalid, .form select.invalid, .form textarea.invalid { border-color: var(--red); }
 .validation-message, .form-error { color: var(--red); font-size: 13px; font-weight: 500; }
 .form-error { padding: 10px 12px; border-radius: 10px; background: #fdecea; }
 

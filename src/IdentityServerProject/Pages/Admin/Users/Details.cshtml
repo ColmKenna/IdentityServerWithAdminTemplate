@@ -140,10 +140,16 @@
             }
 
             <form method="post" asp-page-handler="AddClaim" asp-route-id="@Model.Id" class="claim-entry-form">
-                <input type="text" name="claimType" class="form-control form-control-xs" placeholder="Claim type" aria-label="Claim type"
-                       maxlength="@ValidationConstants.MaxClaimTypeLength" required/>
-                <input type="text" name="claimValue" class="form-control form-control-xs" placeholder="Claim value" aria-label="Claim value"
-                       maxlength="@ValidationConstants.MaxClaimValueLength" required/>
+                <div class="claim-entry-field">
+                    <label for="claimTypeInput" class="form-label">Claim type</label>
+                    <input type="text" id="claimTypeInput" name="claimType" class="form-control form-control-xs" placeholder="e.g. department"
+                           maxlength="@ValidationConstants.MaxClaimTypeLength" aria-describedby="claim-type-help" required/>
+                </div>
+                <div class="claim-entry-field">
+                    <label for="claimValueInput" class="form-label">Claim value</label>
+                    <input type="text" id="claimValueInput" name="claimValue" class="form-control form-control-xs" placeholder="e.g. engineering"
+                           maxlength="@ValidationConstants.MaxClaimValueLength" required/>
+                </div>
                 <button type="submit" class="btn-primary btn-sm">Add Claim</button>
             </form>
             <p class="text-muted user-detail-help" id="claim-type-help">
@@ -204,11 +210,12 @@
                 <p class="text-muted user-detail-description" id="delete-user-desc">Once you delete a user, there is
                     no going back. Please be certain.</p>
                 <form method="post" asp-page-handler="Delete" asp-route-id="@Model.Id"
-                      onsubmit="return confirmDelete(this);">
+                      onsubmit="return confirmDelete(this);" novalidate>
                     <div class="delete-confirmation-row">
-                        <label for="deleteConfirmInput" class="visually-hidden">Type DELETE to confirm user deletion</label>
+                        <label for="deleteConfirmInput" class="form-label">Type DELETE to confirm user deletion</label>
                         <input type="text" id="deleteConfirmInput" asp-for="DeleteConfirmation" class="form-control form-control-grow"
-                               placeholder="Type DELETE to confirm" aria-describedby="delete-user-desc" required/>
+                               placeholder="Type DELETE to confirm" aria-describedby="delete-user-desc" asp-validation-error-id="delete-confirm-error" required/>
+                        <span id="delete-confirm-error" class="field-validation-error" role="alert"></span>
                     </div>
                     <button type="submit" class="btn-danger" disabled="@Model.Account.IsCurrentUser">
                         Delete User

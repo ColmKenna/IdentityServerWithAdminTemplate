@@ -36,41 +36,44 @@
             <span asp-validation-for="Input.Description" id="scope-description-error" class="field-validation-error"></span>
         </div>
 
-        <div class="form-field form-check">
-            <input class="form-check-input" type="checkbox" asp-for="Input.Enabled" id="scope-enabled">
-            <label class="form-check-label" for="scope-enabled">
-                Enabled
-                <small class="d-block text-muted">Determines if this scope can be requested.</small>
-            </label>
-        </div>
+        <fieldset class="fieldset-plain">
+            <legend class="form-label">Scope Settings</legend>
+            <div class="form-field form-check">
+                <input class="form-check-input" type="checkbox" asp-for="Input.Enabled" id="scope-enabled">
+                <label class="form-check-label" for="scope-enabled">
+                    Enabled
+                    <small class="d-block text-muted">Determines if this scope can be requested.</small>
+                </label>
+            </div>
 
-        <div class="form-field form-check">
-            <input class="form-check-input" type="checkbox" asp-for="Input.Required" id="scope-required">
-            <label class="form-check-label" for="scope-required">
-                Required
-                <small class="d-block text-muted">Specifies whether the user can de-select the scope on the consent
-                    screen.</small>
-            </label>
-        </div>
+            <div class="form-field form-check">
+                <input class="form-check-input" type="checkbox" asp-for="Input.Required" id="scope-required">
+                <label class="form-check-label" for="scope-required">
+                    Required
+                    <small class="d-block text-muted">Specifies whether the user can de-select the scope on the consent
+                        screen.</small>
+                </label>
+            </div>
 
-        <div class="form-field form-check">
-            <input class="form-check-input" type="checkbox" asp-for="Input.Emphasize" id="scope-emphasize">
-            <label class="form-check-label" for="scope-emphasize">
-                Emphasize
-                <small class="d-block text-muted">Specifies whether the consent screen will emphasize this
-                    scope.</small>
-            </label>
-        </div>
+            <div class="form-field form-check">
+                <input class="form-check-input" type="checkbox" asp-for="Input.Emphasize" id="scope-emphasize">
+                <label class="form-check-label" for="scope-emphasize">
+                    Emphasize
+                    <small class="d-block text-muted">Specifies whether the consent screen will emphasize this
+                        scope.</small>
+                </label>
+            </div>
 
-        <div class="form-field form-check">
-            <input class="form-check-input" type="checkbox" asp-for="Input.ShowInDiscoveryDocument"
-                   id="scope-show-in-discovery">
-            <label class="form-check-label" for="scope-show-in-discovery">
-                Show in Discovery Document
-                <small class="d-block text-muted">Specifies whether this scope is shown in the discovery
-                    document.</small>
-            </label>
-        </div>
+            <div class="form-field form-check">
+                <input class="form-check-input" type="checkbox" asp-for="Input.ShowInDiscoveryDocument"
+                       id="scope-show-in-discovery">
+                <label class="form-check-label" for="scope-show-in-discovery">
+                    Show in Discovery Document
+                    <small class="d-block text-muted">Specifies whether this scope is shown in the discovery
+                        document.</small>
+                </label>
+            </div>
+        </fieldset>
 
         <div class="form-actions">
             <button type="submit" class="btn-primary">Save</button>
