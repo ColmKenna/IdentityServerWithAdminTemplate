@@ -54,7 +54,7 @@ public class ValidationMessageAssociationTests : IDisposable
 
         foreach (IElement dialog in document.QuerySelectorAll("dialog.modal"))
         {
-            IElement body = Assert.Single(dialog.QuerySelectorAll(".modal-body[id]"));
+            IElement body = Assert.Single(dialog.QuerySelectorAll(".modal-body[id]:not([hidden])"));
             Assert.False(string.IsNullOrWhiteSpace(body.Id));
             Assert.Equal(body.Id, dialog.GetAttribute("aria-describedby"));
         }
