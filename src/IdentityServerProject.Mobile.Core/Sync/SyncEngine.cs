@@ -51,17 +51,19 @@ public sealed class SyncEngine(LocalDatabase database, ISyncApi api, LocalDataCh
             Dictionary<(SyncEntityKind, Guid), DateTimeOffset> sent = records.ToDictionary(r => (r.Kind, r.Id), r => r.UpdatedAt);
 
             await using MobileDbContext context = await database.OpenAsync(cancellationToken);
+            Dictionary<(SyncEntityKind, Guid), SyncEntity> prefetched = await PrefetchAsync(
+                context, CollectPushPrefetchKeys(response.Results, sent), cancellationToken);
             int progress = 0;
 
             foreach (PushResult result in response.Results)
             {
                 if (!sent.TryGetValue((result.Kind, result.Id), out DateTimeOffset pushedUpdatedAt)) continue;
 
-                SyncEntity? local = await FindAsync(context, result.Kind, result.Id, cancellationToken);
+                prefetched.TryGetValue((result.Kind, result.Id), out SyncEntity? local);
                 switch (result.Outcome)
                 {
                     case PushOutcome.Accepted:
-                        if (local is not null) AcknowledgePush(context, local, result.Version, pushedUpdatedAt);
+                        if (local is not null) AcknowledgePush(context, prefetched, local, result.Kind, result.Version, pushedUpdatedAt);
                         accepted++;
                         progress++;
                         break;
@@ -75,7 +77,7 @@ public sealed class SyncEngine(LocalDatabase database, ISyncApi api, LocalDataCh
                         }
                         else
                         {
-                            await ApplyRemoteAsync(context, result.Current, overwritePending: true, cancellationToken);
+                            ApplyRemote(context, prefetched, result.Current, overwritePending: true);
                             conflicts++;
                         }
 
@@ -100,12 +102,35 @@ public sealed class SyncEngine(LocalDatabase database, ISyncApi api, LocalDataCh
         return (accepted, conflicts, rejected);
     }
 
-    private static void AcknowledgePush(MobileDbContext context, SyncEntity local, string? version, DateTimeOffset pushedUpdatedAt)
+    private static IEnumerable<(SyncEntityKind Kind, Guid Id)> CollectPushPrefetchKeys(
+        IReadOnlyList<PushResult> results,
+        Dictionary<(SyncEntityKind, Guid), DateTimeOffset> sent)
+    {
+        foreach (PushResult result in results)
+        {
+            if (!sent.ContainsKey((result.Kind, result.Id))) continue;
+            yield return (result.Kind, result.Id);
+            if (result.Outcome == PushOutcome.Conflict && result.Current is not null)
+                yield return (result.Current.Kind, result.Current.Id);
+        }
+    }
+
+    private static void AcknowledgePush(
+        MobileDbContext context,
+        Dictionary<(SyncEntityKind, Guid), SyncEntity> prefetched,
+        SyncEntity local,
+        SyncEntityKind kind,
+        string? version,
+        DateTimeOffset pushedUpdatedAt)
     {
         local.ServerVersion = version;
         if (local.UpdatedAt != pushedUpdatedAt) return; // edited since: still pending, now based on the new version
 
-        if (local.IsDeleted) context.Remove(local);
+        if (local.IsDeleted)
+        {
+            context.Remove(local);
+            prefetched.Remove((kind, local.Id));
+        }
         else
         {
             local.SyncStatus = SyncStatus.Synced;
@@ -151,11 +176,15 @@ public sealed class SyncEngine(LocalDatabase database, ISyncApi api, LocalDataCh
 
             // The same record can appear more than once in a page; only its last state matters, and
             // applying them one by one would try to insert it twice.
-            foreach (SyncRecord record in response.Changes.GroupBy(r => (r.Kind, r.Id)).Select(g => g.Last()))
+            List<SyncRecord> deduplicated = response.Changes.GroupBy(r => (r.Kind, r.Id)).Select(g => g.Last()).ToList();
+            Dictionary<(SyncEntityKind, Guid), SyncEntity> prefetched = await PrefetchAsync(
+                context, deduplicated.Select(r => (r.Kind, r.Id)), cancellationToken);
+
+            foreach (SyncRecord record in deduplicated)
             {
                 try
                 {
-                    if (await ApplyRemoteAsync(context, record, overwritePending: false, cancellationToken)) applied++;
+                    if (ApplyRemote(context, prefetched, record, overwritePending: false)) applied++;
                 }
                 catch (Exception ex) when (ex is JsonException or InvalidOperationException)
                 {
@@ -177,10 +206,15 @@ public sealed class SyncEngine(LocalDatabase database, ISyncApi api, LocalDataCh
     }
 
     /// <returns>True if the device's copy changed.</returns>
-    private static async Task<bool> ApplyRemoteAsync(
-        MobileDbContext context, SyncRecord record, bool overwritePending, CancellationToken cancellationToken)
+    private static bool ApplyRemote(
+        MobileDbContext context,
+        Dictionary<(SyncEntityKind, Guid), SyncEntity> prefetched,
+        SyncRecord record,
+        bool overwritePending)
     {
-        SyncEntity? local = await FindAsync(context, record.Kind, record.Id, cancellationToken);
+        if (!IsKnownKind(record.Kind)) throw new InvalidOperationException($"Unknown record kind {record.Kind}.");
+
+        prefetched.TryGetValue((record.Kind, record.Id), out SyncEntity? local);
 
         if (local is { SyncStatus: SyncStatus.Pending } && !overwritePending) return false;
 
@@ -188,6 +222,7 @@ public sealed class SyncEngine(LocalDatabase database, ISyncApi api, LocalDataCh
         {
             if (local is null) return false;
             context.Remove(local);
+            prefetched.Remove((record.Kind, record.Id));
             return true;
         }
 
@@ -202,20 +237,46 @@ public sealed class SyncEngine(LocalDatabase database, ISyncApi api, LocalDataCh
         SyncEntity created = Create(record.Kind);
         SyncRecordMapper.ApplyTo(record, created);
         context.Add(created);
+        prefetched[(record.Kind, record.Id)] = created;
         return true;
     }
 
-    private static async Task<SyncEntity?> FindAsync(
-        MobileDbContext context, SyncEntityKind kind, Guid id, CancellationToken cancellationToken)
+    private static async Task<Dictionary<(SyncEntityKind, Guid), SyncEntity>> PrefetchAsync(
+        MobileDbContext context,
+        IEnumerable<(SyncEntityKind Kind, Guid Id)> keys,
+        CancellationToken cancellationToken)
     {
-        switch (kind)
+        Dictionary<(SyncEntityKind, Guid), SyncEntity> prefetched = [];
+
+        foreach (IGrouping<SyncEntityKind, (SyncEntityKind Kind, Guid Id)> group in keys.GroupBy(k => k.Kind))
         {
-            case SyncEntityKind.Note:
-                return await context.Notes.IgnoreQueryFilters().SingleOrDefaultAsync(e => e.Id == id, cancellationToken);
-            default:
-                throw new InvalidOperationException($"Unknown record kind {kind}.");
+            List<Guid> ids = group.Select(k => k.Id).Distinct().ToList();
+            if (ids.Count == 0) continue;
+
+            switch (group.Key)
+            {
+                case SyncEntityKind.Note:
+                    List<Note> notes = await context.Notes.IgnoreQueryFilters()
+                        .Where(e => ids.Contains(e.Id))
+                        .ToListAsync(cancellationToken);
+                    foreach (Note note in notes) prefetched[(SyncEntityKind.Note, note.Id)] = note;
+                    break;
+
+                default:
+                    // Unknown kinds are skipped during prefetch so per-record handling in PullAsync
+                    // still logs and skips them individually without aborting the page.
+                    break;
+            }
         }
+
+        return prefetched;
     }
+
+    private static bool IsKnownKind(SyncEntityKind kind) => kind switch
+    {
+        SyncEntityKind.Note => true,
+        _ => false
+    };
 
     private static SyncEntity Create(SyncEntityKind kind) => kind switch
     {
