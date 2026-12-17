@@ -141,3 +141,91 @@ test('selectPreset toggles aria-pressed between selected and unselected preset b
     assert.equal(m2mBtn.getAttribute('aria-pressed'), 'true');
 });
 
+test('removeUriRow moves focus to next row input, previous row input, or add button', async () => {
+    const script = await readFile(new URL('../wwwroot/js/client-uri-rows.js', import.meta.url), 'utf8');
+    const dom = new JSDOM(`<!doctype html><html><body>
+        <fieldset class="fieldset-plain form-group">
+            <legend class="form-label">Redirect URIs</legend>
+            <div id="redirect-uris-container">
+                <div class="uri-input-row">
+                    <input id="uri-1" type="url" />
+                    <button id="remove-1" type="button" onclick="removeUriRow(this)">&times;</button>
+                </div>
+                <div class="uri-input-row">
+                    <input id="uri-2" type="url" />
+                    <button id="remove-2" type="button" onclick="removeUriRow(this)">&times;</button>
+                </div>
+                <div class="uri-input-row">
+                    <input id="uri-3" type="url" />
+                    <button id="remove-3" type="button" onclick="removeUriRow(this)">&times;</button>
+                </div>
+            </div>
+            <button id="add-uri" type="button" class="uri-add-btn">+ Add Redirect URI</button>
+        </fieldset>
+    </body></html>`, {runScripts: 'outside-only'});
+
+    dom.window.eval(script);
+    const {document} = dom.window;
+
+    // Removing first row moves focus to next row's input (uri-2).
+    dom.window.removeUriRow(document.getElementById('remove-1'));
+    assert.equal(document.activeElement, document.getElementById('uri-2'));
+
+    // Removing last remaining second row (uri-3) moves focus to previous row's input (uri-2).
+    dom.window.removeUriRow(document.getElementById('remove-3'));
+    assert.equal(document.activeElement, document.getElementById('uri-2'));
+
+    // Removing final row moves focus to the section's add button.
+    dom.window.removeUriRow(document.getElementById('remove-2'));
+    assert.equal(document.activeElement, document.getElementById('add-uri'));
+});
+
+test('user-details confirmDelete shows inline error without alert() and clears when DELETE is entered', async () => {
+    const script = await readFile(new URL('../wwwroot/js/user-details.js', import.meta.url), 'utf8');
+    const dom = new JSDOM(`<!doctype html><html><body>
+        <p id="delete-user-desc">Once you delete a user, there is no going back.</p>
+        <form id="delete-form">
+            <div class="delete-confirmation-row">
+                <label for="deleteConfirmInput" class="form-label">Type DELETE to confirm user deletion</label>
+                <input type="text" id="deleteConfirmInput" aria-describedby="delete-user-desc" required />
+                <span id="delete-confirm-error" class="field-validation-error" role="alert"></span>
+            </div>
+            <button type="submit">Delete User</button>
+        </form>
+    </body></html>`, {runScripts: 'outside-only'});
+
+    let alertCalled = false;
+    dom.window.alert = () => {
+        alertCalled = true;
+    };
+    dom.window.wireQueryStringTabs = () => {};
+
+    dom.window.eval(script);
+    dom.window.document.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
+
+    const form = dom.window.document.getElementById('delete-form');
+    const input = dom.window.document.getElementById('deleteConfirmInput');
+    const errorEl = dom.window.document.getElementById('delete-confirm-error');
+
+    input.value = 'wrong';
+    const invalidResult = dom.window.confirmDelete(form);
+
+    assert.equal(invalidResult, false);
+    assert.equal(alertCalled, false);
+    assert.equal(input.getAttribute('aria-invalid'), 'true');
+    assert.equal(input.getAttribute('aria-describedby'), 'delete-user-desc delete-confirm-error');
+    assert.equal(errorEl.textContent, 'You must type DELETE to confirm.');
+    assert.equal(dom.window.document.activeElement, input);
+
+    // Entering DELETE clears aria-invalid, error text, and error ID while preserving delete-user-desc.
+    input.value = 'DELETE';
+    input.dispatchEvent(new dom.window.Event('input', {bubbles: true}));
+
+    assert.equal(input.hasAttribute('aria-invalid'), false);
+    assert.equal(input.getAttribute('aria-describedby'), 'delete-user-desc');
+    assert.equal(errorEl.textContent, '');
+
+    const validResult = dom.window.confirmDelete(form);
+    assert.equal(validResult, true);
+});
+

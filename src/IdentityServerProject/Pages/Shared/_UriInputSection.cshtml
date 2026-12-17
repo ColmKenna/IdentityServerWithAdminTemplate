@@ -6,8 +6,8 @@
     var errorId = $"{Model.ContainerId}-error";
 }
 
-<div class="form-group">
-    <label class="form-label">@Model.Label</label>
+<fieldset class="fieldset-plain form-group">
+    <legend class="form-label">@Model.Label</legend>
     <span class="text-danger field-validation-error" id="@errorId" data-valmsg-for="@Model.InputName" data-valmsg-replace="true"></span>
     <div id="@Model.ContainerId">
         @if (Model.Values.Count == 0)
@@ -36,4 +36,4 @@
             onclick="addUriRow('@Model.ContainerId', '@Model.InputName', '@Model.Placeholder')">
         @Model.ButtonText
     </button>
-</div>
+</fieldset>

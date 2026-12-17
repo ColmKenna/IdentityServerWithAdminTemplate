@@ -73,28 +73,31 @@
             <span asp-validation-for="Input.Description" id="resource-description-error" class="field-validation-error"></span>
         </div>
 
-        <div class="form-group checkbox-grid">
-            <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="resource-enabled" asp-for="Input.Enabled"/>
-                <label class="form-check-label" for="resource-enabled">Enabled</label>
-            </div>
+        <fieldset class="fieldset-plain form-group">
+            <legend class="form-label">Resource Flags</legend>
+            <div class="checkbox-grid">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="resource-enabled" asp-for="Input.Enabled"/>
+                    <label class="form-check-label" for="resource-enabled">Enabled</label>
+                </div>
 
-            <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="resource-required" asp-for="Input.Required"/>
-                <label class="form-check-label" for="resource-required">Required</label>
-            </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="resource-required" asp-for="Input.Required"/>
+                    <label class="form-check-label" for="resource-required">Required</label>
+                </div>
 
-            <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="resource-emphasize" asp-for="Input.Emphasize"/>
-                <label class="form-check-label" for="resource-emphasize">Emphasize</label>
-            </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="resource-emphasize" asp-for="Input.Emphasize"/>
+                    <label class="form-check-label" for="resource-emphasize">Emphasize</label>
+                </div>
 
-            <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="resource-show-discovery"
-                       asp-for="Input.ShowInDiscoveryDocument" checked/>
-                <label class="form-check-label" for="resource-show-discovery">Show in Discovery</label>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="resource-show-discovery"
+                           asp-for="Input.ShowInDiscoveryDocument" checked/>
+                    <label class="form-check-label" for="resource-show-discovery">Show in Discovery</label>
+                </div>
             </div>
-        </div>
+        </fieldset>
 
         <h3 class="section-title">User Claims</h3>
         <div id="claims-container" class="claims-container">

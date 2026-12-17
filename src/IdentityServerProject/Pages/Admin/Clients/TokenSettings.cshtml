@@ -38,17 +38,20 @@
             </div>
         </ck-tab>
         <ck-tab label="Consent &amp; Offline Access" active="@(Model.ActiveTabIndex == 1 ? "active" : null)">
-            <div class="form-option-row">
-                <label class="checkbox-label">
-                    <input type="checkbox" asp-for="Input.RequireConsent"/>
-                    <span>Require Consent</span>
-                </label>
+            <fieldset class="fieldset-plain">
+                <legend class="form-label">Consent &amp; Offline Access Options</legend>
+                <div class="form-option-row">
+                    <label class="checkbox-label">
+                        <input type="checkbox" asp-for="Input.RequireConsent"/>
+                        <span>Require Consent</span>
+                    </label>
 
-                <label class="checkbox-label">
-                    <input type="checkbox" asp-for="Input.AllowOfflineAccess" id="allow-offline-access"/>
-                    <span>Allow Offline Access (Refresh Tokens)</span>
-                </label>
-            </div>
+                    <label class="checkbox-label">
+                        <input type="checkbox" asp-for="Input.AllowOfflineAccess" id="allow-offline-access"/>
+                        <span>Allow Offline Access (Refresh Tokens)</span>
+                    </label>
+                </div>
+            </fieldset>
 
             <div id="refresh-token-settings" class="refresh-token-settings">
                 <h3 class="subsection-heading">Refresh Token Policies</h3>

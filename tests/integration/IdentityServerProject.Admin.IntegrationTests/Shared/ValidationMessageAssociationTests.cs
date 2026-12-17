@@ -91,8 +91,8 @@ public class ValidationMessageAssociationTests : IDisposable
         { "/Admin/IdentityResources/Create", 3 },
         { "/Admin/Roles/Create", 1 },
         { "/Admin/Users/Create", 5 },
-        // Three repeatable URI groups, each rendering one empty row.
-        { "/Admin/Clients/Create", 3 }
+        // ClientId, ClientName, Description, plus three repeatable URI groups (each rendering one empty row).
+        { "/Admin/Clients/Create", 6 }
     };
 
     [Theory]

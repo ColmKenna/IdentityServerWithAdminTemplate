@@ -29,6 +29,7 @@
         <div asp-validation-summary="All" role="alert" class="validation-summary"></div>
 
         <fieldset class="fieldset-plain" disabled="@isProtected">
+            <legend class="visually-hidden">Resource Details</legend>
 
             <div class="form-field">
                 <label class="form-label" for="resource-name">Name</label>
@@ -49,27 +50,30 @@
                 <span asp-validation-for="Input.Description" id="resource-description-error" class="field-validation-error"></span>
             </div>
 
-            <div class="form-group checkbox-grid">
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" asp-for="Input.Enabled"/>
-                    <label class="form-check-label" asp-for="Input.Enabled"></label>
-                </div>
+            <fieldset class="fieldset-plain form-group">
+                <legend class="form-label">Resource Flags</legend>
+                <div class="checkbox-grid">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" asp-for="Input.Enabled"/>
+                        <label class="form-check-label" asp-for="Input.Enabled"></label>
+                    </div>
 
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" asp-for="Input.Required"/>
-                    <label class="form-check-label" asp-for="Input.Required"></label>
-                </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" asp-for="Input.Required"/>
+                        <label class="form-check-label" asp-for="Input.Required"></label>
+                    </div>
 
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" asp-for="Input.Emphasize"/>
-                    <label class="form-check-label" asp-for="Input.Emphasize"></label>
-                </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" asp-for="Input.Emphasize"/>
+                        <label class="form-check-label" asp-for="Input.Emphasize"></label>
+                    </div>
 
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" asp-for="Input.ShowInDiscoveryDocument"/>
-                    <label class="form-check-label" asp-for="Input.ShowInDiscoveryDocument"></label>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" asp-for="Input.ShowInDiscoveryDocument"/>
+                        <label class="form-check-label" asp-for="Input.ShowInDiscoveryDocument"></label>
+                    </div>
                 </div>
-            </div>
+            </fieldset>
 
             <div class="form-actions">
                 <button type="submit" class="btn-primary">Save</button>
@@ -85,6 +89,7 @@
     <form method="post" asp-page-handler="AddClaim" asp-route-name="@Model.Editor.Name"
           class="editor-form editor-subform">
         <fieldset class="fieldset-plain" disabled="@isProtected">
+            <legend class="visually-hidden">Add a claim type</legend>
             <h3 class="section-title">Add a claim type</h3>
             <div class="form-field">
                 <label class="form-label" for="new-claim-type">Claim type</label>

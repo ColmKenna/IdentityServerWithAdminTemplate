@@ -187,6 +187,62 @@ public sealed class AccessibilityTests : ClientComponentContext
         Assert.Equal("‹", backChevron.TextContent);
     }
 
+    // ---- NoteEdit Form Accessibility ----
+
+    [Fact]
+    public void NoteEdit_AssociatesLabelsWithExplicitIds_SetsAriaRequired_AndKeepsValidationMessageOutsideLabel()
+    {
+        IRenderedComponent<NoteEdit> page = Render<NoteEdit>();
+
+        IElement titleLabel = page.Find("label[for='note-title']");
+        IElement titleInput = page.Find("input#note-title");
+        IElement bodyLabel = page.Find("label[for='note-body']");
+        IElement bodyTextarea = page.Find("textarea#note-body");
+
+        Assert.Equal("Title", titleLabel.TextContent.Trim());
+        Assert.Equal("true", titleInput.GetAttribute("aria-required"));
+        Assert.Null(titleInput.GetAttribute("aria-invalid"));
+        Assert.Null(titleInput.GetAttribute("aria-describedby"));
+
+        Assert.Equal("Note", bodyLabel.TextContent.Trim());
+        Assert.Null(bodyTextarea.GetAttribute("aria-invalid"));
+        Assert.Null(bodyTextarea.GetAttribute("aria-describedby"));
+
+        // Validation message containers must be siblings outside <label>, never nested inside <label>.
+        Assert.Null(titleLabel.QuerySelector("#note-title-error"));
+        Assert.Null(bodyLabel.QuerySelector("#note-body-error"));
+        Assert.NotNull(page.Find("#note-title-error"));
+        Assert.NotNull(page.Find("#note-body-error"));
+    }
+
+    [Fact]
+    public void NoteEdit_InvalidSubmit_SetsAriaInvalidAndAriaDescribedBy_AndClearsWhenValid()
+    {
+        IRenderedComponent<NoteEdit> page = Render<NoteEdit>();
+
+        page.Find("form").Submit();
+
+        page.WaitForAssertion(() =>
+        {
+            IElement titleInput = page.Find("input#note-title");
+            Assert.Equal("true", titleInput.GetAttribute("aria-invalid"));
+            Assert.Equal("note-title-error", titleInput.GetAttribute("aria-describedby"));
+
+            IElement errorContainer = page.Find("#note-title-error");
+            Assert.Contains("Enter a title.", errorContainer.TextContent);
+            Assert.Null(page.Find("label[for='note-title']").QuerySelector(".validation-message"));
+        });
+
+        page.Find("input#note-title").Change("Valid title");
+
+        page.WaitForAssertion(() =>
+        {
+            IElement titleInput = page.Find("input#note-title");
+            Assert.Null(titleInput.GetAttribute("aria-invalid"));
+            Assert.Null(titleInput.GetAttribute("aria-describedby"));
+        });
+    }
+
     // ---- PageTitle & HeadOutlet across routes ----
 
     [Theory]
