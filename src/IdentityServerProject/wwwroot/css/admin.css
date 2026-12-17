@@ -101,7 +101,7 @@ body.collapsed .brand {
 .brand-text .brand-sub {
     font-size: .68rem;
     letter-spacing: .28em;
-    color: var(--text-dim);
+    color: var(--text-muted-dark);
     font-weight: 600;
     margin-top: 3px;
 }
@@ -112,7 +112,7 @@ body.collapsed .brand {
     font-size: .72rem;
     letter-spacing: .22em;
     text-transform: uppercase;
-    color: #6a6f76;
+    color: var(--text-muted-dark);
     font-weight: 600;
     white-space: nowrap;
 }
@@ -144,7 +144,7 @@ body.collapsed .brand {
 
 .nav-item.active {
     background: var(--panel-active);
-    border-left-color: var(--accent);
+    border-left-color: var(--accent-on-dark);
     color: #fff;
 }
 
@@ -166,7 +166,7 @@ body.collapsed .brand {
 }
 
 .nav-item.active .item-icon {
-    stroke: var(--accent);
+    stroke: var(--accent-on-dark);
 }
 
 .label {
@@ -405,6 +405,7 @@ body.collapsed .header {
 .dropdown .logout:hover,
 .dropdown .logout:focus-visible {
     background: #fdf0ef;
+    color: var(--danger-strong);
 }
 
 /* ============ Main ============ */
@@ -582,7 +583,7 @@ ck-responsive-col-head {
     font-size: .85rem;
     letter-spacing: .05em;
     font-weight: 600;
-    color: var(--text-dim);
+    color: var(--text-muted-light);
     background: #fafbfc;
     border-bottom: 1px solid var(--border);
 }
@@ -720,7 +721,7 @@ ck-responsive-col.actions-cell {
 .empty-state {
     padding: 60px;
     text-align: center;
-    color: #9aa1a9;
+    color: var(--text-muted-light);
     font-size: 1rem;
 }
 
@@ -754,7 +755,7 @@ ck-responsive-col.actions-cell {
     justify-content: center;
     width: 34px;
     height: 34px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: 8px;
     color: #3a4149;
     text-decoration: none;
@@ -935,7 +936,7 @@ ck-responsive-col.actions-cell {
 
 .field-label {
     font-weight: 600;
-    color: var(--text-dim);
+    color: var(--text-muted-light);
     margin-right: 6px;
     min-width: 120px;
 }
@@ -1047,7 +1048,7 @@ ck-responsive-col.actions-cell {
 .btn-danger-outline {
     background: var(--bg);
     color: var(--danger-strong);
-    border: 1px solid #fca5a5;
+    border: 1px solid var(--border-danger-control);
     border-radius: 10px;
     padding: 10px 20px;
     font-weight: 700;
@@ -1269,7 +1270,7 @@ ck-responsive-col.actions-cell {
     display: block;
     margin-top: 6px;
     font-size: 0.82rem;
-    color: var(--text-dim);
+    color: var(--text-muted-light);
 }
 
 .required {
@@ -1339,7 +1340,7 @@ ck-responsive-col.actions-cell {
     font-weight: 700;
     border-radius: 4px;
     background: var(--danger-soft);
-    color: var(--danger);
+    color: var(--danger-strong);
     border: 1px solid rgba(200, 67, 59, 0.25);
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -1347,8 +1348,8 @@ ck-responsive-col.actions-cell {
 
 .badge-success {
     background: #e6f4ea;
-    color: #1e8e3e;
-    border: 1px solid #1e8e3e;
+    color: #136f2d;
+    border: 1px solid #136f2d;
     border-radius: 999px;
     padding: 2px 8px;
     font-size: 0.75rem;
@@ -1357,8 +1358,8 @@ ck-responsive-col.actions-cell {
 
 .badge-primary {
     background: #e8f0fe;
-    color: #1a73e8;
-    border: 1px solid #1a73e8;
+    color: #1558b0;
+    border: 1px solid #1558b0;
     border-radius: 999px;
     padding: 2px 8px;
     font-size: 0.75rem;
@@ -1451,7 +1452,7 @@ ck-responsive-col.actions-cell {
 
 /* The container already publishes the lock state for the chip to read. */
 .scope-chip-container[data-claim-locked="true"] .scope-chip {
-    opacity: .6;
+    color: var(--text-muted-light);
 }
 
 /* The form is a flex child of the pill, not the pill itself — the container carries
@@ -1625,6 +1626,10 @@ ck-responsive-col.actions-cell {
     font-size: 12px;
     color: var(--muted);
     line-height: 1.4;
+}
+
+.preset-card.active .preset-desc {
+    color: var(--text-muted-light);
 }
 
 /* ============ Admin Dashboard Hub ============ */
@@ -1822,8 +1827,8 @@ ck-responsive-col.actions-cell {
     height: 20px;
     padding: 0 6px;
     border-radius: 999px;
-    background: #d9920b;
-    color: #fff;
+    background: #9a5b00;
+    color: #ffffff;
     font-size: .72rem;
     font-weight: 700;
     line-height: 1;
@@ -1871,7 +1876,7 @@ ck-responsive-col.actions-cell {
 
 .alert-danger {
     background: var(--danger-soft);
-    color: var(--danger);
+    color: var(--danger-strong);
     border: 1px solid rgba(200, 67, 59, 0.25);
 }
 
@@ -1956,7 +1961,7 @@ ck-responsive-col.actions-cell {
 }
 
 .btn-login:hover {
-    background: #2557d6;
+    background: var(--accent-dark);
     color: #fff;
 }
 
@@ -1967,7 +1972,7 @@ ck-responsive-col.actions-cell {
     padding: 7px 14px;
     font-size: 0.88rem;
     font-weight: 500;
-    color: var(--text-dim);
+    color: var(--text-muted-light);
     background: transparent;
     border: 1px solid transparent;
     border-radius: 8px;
@@ -2081,7 +2086,7 @@ ck-responsive-col.actions-cell {
     align-items: center;
     gap: 8px;
     padding: 8px;
-    border: 1px solid var(--line-soft);
+    border: 1px solid var(--border-control);
     border-radius: 4px;
     cursor: pointer;
 }

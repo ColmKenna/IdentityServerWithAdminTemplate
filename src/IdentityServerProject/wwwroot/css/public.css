@@ -64,7 +64,7 @@ body.public-page .public-container {
 .auth-brand-sub {
     font-size: .65rem;
     letter-spacing: .2em;
-    color: var(--text-dim);
+    color: var(--text-muted-light);
     font-weight: 600;
 }
 
@@ -110,7 +110,7 @@ body.public-page .public-container {
     left: 14px;
     width: 18px;
     height: 18px;
-    color: var(--text-dim);
+    color: var(--text-muted-light);
     pointer-events: none;
     transition: color .15s ease;
 }
@@ -157,7 +157,7 @@ body.public-page .public-container {
 
 .auth-footer-text {
     font-size: .8rem;
-    color: var(--text-dim);
+    color: var(--text-muted-light);
 }
 
 @media (max-width: 480px) {

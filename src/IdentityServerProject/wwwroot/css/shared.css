@@ -20,10 +20,15 @@
     --panel: #181a1c;
     --panel-hover: #26282b;
     --panel-active: #232629;
-    --accent: #2f6bff;
+    --accent: #1d4ed8;
+    --accent-dark: #1e40af;
+    --accent-on-dark: #6b9eff;
     --text: #e8eaed;
-    --text-dim: #8b9096;
+    --text-muted-light: #596069;
+    --text-muted-dark: #9ca3af;
     --border: #e6e8eb;
+    --border-control: #767e89;
+    --border-danger-control: #c8433b;
     --shadow: 0 8px 28px rgba(10, 15, 25, .16);
     --ink: #17191c;
     --z-header: 40;
@@ -57,11 +62,11 @@
        on the site without needing per-instance overrides. */
     --tab-bg: var(--bg);
     --tab-border: var(--border);
-    --tab-text: var(--text-dim);
+    --tab-text: var(--text-muted-light);
     --tab-hover-bg: #f5f6f8;
     --primary-color: var(--accent);
     --primary-hover: var(--bg);
-    --text-light: var(--ink);
+    --text-light: #ffffff;
     --tab-content-bg: var(--bg);
     --tab-content-text: var(--ink);
     --focus-color: var(--accent);
@@ -182,7 +187,7 @@ ck-responsive-table {
     text-decoration: none;
     background: var(--bg);
     color: var(--ink);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: 10px;
     padding: 10px 18px;
     font-weight: 600;
@@ -216,7 +221,7 @@ ck-responsive-table {
     width: 100%;
     max-width: 550px;
     box-sizing: border-box;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: 8px;
     padding: 10px 14px;
     font-size: .95rem;
@@ -234,7 +239,7 @@ ck-responsive-table {
 .form-control:disabled {
     background-color: #f1f3f5;
     border-color: var(--border);
-    color: var(--text-dim);
+    color: var(--text-muted-light);
     cursor: not-allowed;
 }
 
