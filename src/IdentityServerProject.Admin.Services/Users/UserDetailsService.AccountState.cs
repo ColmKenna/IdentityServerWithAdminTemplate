@@ -1,7 +1,6 @@
 using IdentityServerProject.Services.AuditLogs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using PersistedGrant = Duende.IdentityServer.EntityFramework.Entities.PersistedGrant;
 
 namespace IdentityServerProject.Services.Users;
 
@@ -176,15 +175,9 @@ public partial class UserDetailsService
                 _persistedGrantDbContext.ChangeTracker.Clear();
                 await using IDbContextTransaction transaction =
                     await _persistedGrantDbContext.Database.BeginTransactionAsync(cancellationToken);
-                List<PersistedGrant> grants = await _persistedGrantDbContext.PersistedGrants
+                await _persistedGrantDbContext.PersistedGrants
                     .Where(g => g.SubjectId == userId)
-                    .ToListAsync(cancellationToken);
-
-                if (grants.Count > 0)
-                {
-                    _persistedGrantDbContext.PersistedGrants.RemoveRange(grants);
-                    await _persistedGrantDbContext.SaveChangesAsync(cancellationToken);
-                }
+                    .ExecuteDeleteAsync(cancellationToken);
 
                 await transaction.CommitAsync(cancellationToken);
             });
